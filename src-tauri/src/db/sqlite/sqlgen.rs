@@ -33,6 +33,10 @@ impl SqlWriter for Quoting {
     fn boolean(&self, value: bool) -> String {
         if value { "1" } else { "0" }.to_string()
     }
+
+    fn shown(&self, value: &str, category: ValueCategory) -> String {
+        value_literal(Some(value), category)
+    }
 }
 
 pub fn value_literal(value: Option<&str>, category: ValueCategory) -> String {

@@ -345,6 +345,8 @@ pub fn run() {
             db::commands::list_objects,
             db::commands::get_object_structure,
             db::commands::get_primary_key,
+            db::commands::get_foreign_keys,
+            db::commands::get_referenced_row,
             db::commands::get_column_choices,
             db::commands::open_query_context,
             db::commands::close_query_context,

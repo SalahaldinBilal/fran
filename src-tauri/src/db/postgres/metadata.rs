@@ -325,7 +325,7 @@ fn referential_action(code: &str) -> Option<String> {
     )
 }
 
-async fn foreign_keys(conn: &mut PgConnection, schema: &str, table: &str) -> Result<Vec<ForeignKeyDefinition>, PgError> {
+pub async fn foreign_keys(conn: &mut PgConnection, schema: &str, table: &str) -> Result<Vec<ForeignKeyDefinition>, PgError> {
     let rows = conn
         .query_text(
             "SELECT con.conname, a.attname, rn.nspname, rc.relname, ra.attname, \

@@ -230,6 +230,8 @@ pub enum FilterValue {
     /// Checked to be a plain number before it's written into SQL.
     Number(String),
     Text(String),
+    /// A value as results show it, written by its column's category, like `0x` hex for binary.
+    Shown(String, ValueCategory),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

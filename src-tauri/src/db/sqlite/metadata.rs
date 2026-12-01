@@ -384,7 +384,7 @@ pub fn foreign_key_name(table: &str, id: i64) -> String {
     format!("{table}_fk{id}")
 }
 
-async fn foreign_keys(conn: &dyn SqliteConnection, schema: &str, table: &str) -> AppResult<Vec<ForeignKeyDefinition>> {
+pub async fn foreign_keys(conn: &dyn SqliteConnection, schema: &str, table: &str) -> AppResult<Vec<ForeignKeyDefinition>> {
     Ok(foreign_key_rows(conn, schema, table)
         .await?
         .into_iter()

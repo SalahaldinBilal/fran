@@ -1,0 +1,76 @@
+.Tip {
+  min-width: 150px;
+  padding: 3px 2px;
+}
+
+.Head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-md);
+  font-weight: 600;
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
+.Name {
+  min-width: 0;
+}
+
+.KeyIcon {
+  color: var(--warning);
+}
+
+.Facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 5px;
+  font-size: var(--font-xs);
+}
+
+.Type {
+  color: var(--value-number);
+  font-family: var(--font-mono);
+}
+
+.Fact {
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background-color: rgb(255 255 255 / 7%);
+  color: var(--text);
+}
+
+.Rows {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 7px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--control-border-hover);
+
+  svg {
+    color: var(--text-muted);
+  }
+}
+
+.Label {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.Path {
+  font-family: var(--font-mono);
+}
+
+.Target {
+  color: var(--accent-strong);
+}
+
+.Dim {
+  color: var(--text);
+}

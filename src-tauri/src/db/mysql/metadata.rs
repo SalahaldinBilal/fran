@@ -396,7 +396,7 @@ async fn indexes(conn: &mut Conn, database: &str, table: &str) -> Result<Vec<Ind
     Ok(indexes)
 }
 
-async fn foreign_keys(
+pub async fn foreign_keys(
     conn: &mut Conn,
     database: &str,
     table: &str,

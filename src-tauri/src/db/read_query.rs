@@ -1,4 +1,4 @@
-use super::types::{FilterOp, FilterValue, ReadQuery, RowFilter, RowOrder};
+use super::types::{FilterOp, FilterValue, ReadQuery, RowFilter, RowOrder, ValueCategory};
 use crate::error::{AppError, AppResult};
 
 /// The quoting rules of one database, supplied by its driver.
@@ -7,6 +7,8 @@ pub trait SqlWriter {
     fn table(&self, database: &str, table: &str) -> String;
     fn string(&self, value: &str) -> String;
     fn boolean(&self, value: bool) -> String;
+    /// A value as results show it.
+    fn shown(&self, value: &str, category: ValueCategory) -> String;
 }
 
 pub fn read_sql(writer: &dyn SqlWriter, database: &str, query: &ReadQuery) -> AppResult<String> {
@@ -124,6 +126,7 @@ fn literal(writer: &dyn SqlWriter, value: &FilterValue) -> AppResult<String> {
         FilterValue::Number(value) if is_number(value) => Ok(value.clone()),
         FilterValue::Number(value) => Err(AppError::general(format!("{value} isn't a number"))),
         FilterValue::Text(value) => Ok(writer.string(value)),
+        FilterValue::Shown(value, category) => Ok(writer.shown(value, *category)),
     }
 }
 
@@ -160,6 +163,9 @@ mod tests {
         }
         fn boolean(&self, value: bool) -> String {
             if value { "TRUE" } else { "FALSE" }.to_string()
+        }
+        fn shown(&self, value: &str, _category: ValueCategory) -> String {
+            self.string(value)
         }
     }
 

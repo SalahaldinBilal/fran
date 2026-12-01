@@ -69,6 +69,10 @@ impl SqlWriter for Dialect {
     fn boolean(&self, value: bool) -> String {
         if value { "TRUE" } else { "FALSE" }.to_string()
     }
+
+    fn shown(&self, value: &str, category: ValueCategory) -> String {
+        self.value_literal(Some(value), category)
+    }
 }
 
 fn hex_body(value: &str) -> Option<&str> {

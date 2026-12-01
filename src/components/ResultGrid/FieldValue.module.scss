@@ -1,0 +1,40 @@
+.Plain {
+  display: block;
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.Number {
+  color: var(--value-number);
+}
+
+.Boolean {
+  color: var(--accent-strong);
+}
+
+.Binary {
+  color: var(--value-binary);
+}
+
+.Temporal {
+  color: var(--value-temporal);
+}
+
+.Faint {
+  color: var(--value-null);
+  font-style: italic;
+}
+
+.Choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.Choice {
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  background-color: rgb(from var(--warning) r g b / 13%);
+  color: var(--warning);
+}

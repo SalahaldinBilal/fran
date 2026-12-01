@@ -4,6 +4,7 @@ pub mod commands;
 pub mod mysql;
 pub mod postgres;
 pub mod read_query;
+pub mod reference;
 pub mod session;
 pub mod sessions;
 pub mod sqlite;

@@ -1,0 +1,136 @@
+.Popover {
+  position: fixed;
+  z-index: var(--z-menu);
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-float);
+  animation: reference-in var(--duration) var(--ease);
+}
+
+@keyframes reference-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+.Header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 7px 6px 7px 12px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.Titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.Title {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: var(--font-md);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Subtitle {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Scroll {
+  min-height: 0;
+  overflow: auto;
+}
+
+.Fields {
+  display: grid;
+  grid-template-columns: fit-content(150px) minmax(0, 1fr);
+  font-size: var(--font-sm);
+  line-height: 20px;
+}
+
+.Field {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  gap: 0 14px;
+  padding: 6px 12px;
+  transition: background-color var(--duration-fast) var(--ease);
+
+  & + & {
+    border-top: 1px solid var(--border-strong);
+  }
+
+  &:hover {
+    background-color: rgb(255 255 255 / 3%);
+  }
+
+  > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.Name {
+  color: var(--text);
+}
+
+.Type {
+  display: none;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+}
+
+.Value {
+  color: var(--value-string);
+  font-family: var(--font-mono);
+}
+
+.Dialog {
+  margin: 0 -10px;
+
+  .Fields {
+    grid-template-columns: fit-content(200px) fit-content(150px) minmax(0, 1fr);
+  }
+
+  .Field {
+    gap: 0 20px;
+    padding: 8px 10px;
+  }
+
+  .Type {
+    display: block;
+  }
+}
+
+.Center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 96px;
+  padding: 16px;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  text-align: center;
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
+.Error {
+  color: var(--danger);
+}

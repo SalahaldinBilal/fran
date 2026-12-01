@@ -71,7 +71,10 @@ function TooltipHost() {
     const options = anchor?.options();
     return anchor && options && !options.blocked ? { element: anchor.element, options } : null;
   });
-  const content = createMemo(() => shown()?.options.content);
+  const content = createMemo<JSX.Element>(() => {
+    const current = shown()?.options.content;
+    return typeof current === "function" ? current() : current;
+  });
   const side = createMemo(() => placement()?.side ?? "top");
 
   const arrowStyle = createMemo<JSX.CSSProperties>(() => {

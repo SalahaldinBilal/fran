@@ -27,8 +27,8 @@ use crate::db::classify::{ClassifiedStatement, SchemaChange, TransactionStep};
 use crate::db::read_query;
 use crate::db::session::{CLOSE_GRACE, ContextAccess, ContextId, DatabaseSession, OutcomeSink};
 use crate::db::types::{
-    BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ObjectInfo, ObjectKind,
-    ObjectStructure, ReadQuery, RowChange, ServerInfo, SqlTemplate, StatementOutcome, TRANSACTION_LOST, TableDesign,
+    BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ForeignKeyDefinition,
+    ObjectInfo, ObjectKind, ObjectStructure, ReadQuery, RowChange, ServerInfo, SqlTemplate, StatementOutcome, TRANSACTION_LOST, TableDesign,
     TableForeignKey, TransactionCell, TransactionState, transaction_rolled_back,
 };
 use crate::error::{AppError, AppResult};
@@ -398,6 +398,13 @@ impl DatabaseSession for PostgresSession {
         let mut slot = self.meta.lock().await;
         let live = self.ensure_live(&mut slot, None).await?;
         let result = metadata::column_choices(&mut live.conn, database, table, column).await;
+        settle(&mut slot, result)
+    }
+
+    async fn table_foreign_keys(&self, database: &str, table: &str) -> AppResult<Vec<ForeignKeyDefinition>> {
+        let mut slot = self.meta.lock().await;
+        let live = self.ensure_live(&mut slot, None).await?;
+        let result = metadata::foreign_keys(&mut live.conn, database, table).await;
         settle(&mut slot, result)
     }
 

@@ -1,4 +1,4 @@
-import useSettingsState, { CellEditMode } from "@core/states/settingsState";
+import useSettingsState, { CellEditMode, ReferenceView } from "@core/states/settingsState";
 import SegmentedControl from "@core/components/SegmentedControl/SegmentedControl";
 import { SettingGroup, SettingRow, SettingsPage } from "./SettingsLayout";
 
@@ -20,6 +20,16 @@ function ResultSettings() {
             options={[
               { value: "viewer", label: "Viewer" },
               { value: "inline", label: "The cell" },
+            ]}
+          />
+        </SettingRow>
+        <SettingRow name="Show linked rows in" hint="For the row a foreign key points at, opened with the link button in its cell.">
+          <SegmentedControl<ReferenceView>
+            value={settings.referenceView}
+            onChange={view => update({ referenceView: view })}
+            options={[
+              { value: "popover", label: "A popover" },
+              { value: "dialog", label: "A dialog" },
             ]}
           />
         </SettingRow>

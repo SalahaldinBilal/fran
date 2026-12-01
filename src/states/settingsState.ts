@@ -7,6 +7,8 @@ import { defaultHomeLayout, isHomePanel, isOldDefaultLayout } from "@core/helper
 import type { SystemBackend } from "@core/types";
 
 export type CellEditMode = "viewer" | "inline";
+// Where the row a foreign key points at is shown.
+export type ReferenceView = "popover" | "dialog";
 
 export type LetterCase = "upper" | "lower" | "preserve";
 export type FormatIndent = "spaces2" | "spaces4" | "tabs";
@@ -80,6 +82,7 @@ export const LOCK_AFTER_MINUTES: readonly number[] = [5, 15, 60, 0];
 
 export type AppSettings = {
   cellEditMode: CellEditMode,
+  referenceView: ReferenceView,
   runTableQueryOnOpen: boolean,
   defaultRowLimit: number,
   colorFill: boolean,
@@ -113,6 +116,7 @@ export const ONBOARDING_VERSION = 1;
 const DEFAULT_FEATURES: Features = { database: true, ssh: false, vpn: false };
 
 const CELL_EDIT_MODES: readonly CellEditMode[] = ["viewer", "inline"];
+const REFERENCE_VIEWS: readonly ReferenceView[] = ["popover", "dialog"];
 const LETTER_CASES: readonly LetterCase[] = ["upper", "lower", "preserve"];
 const FORMAT_INDENTS: readonly FormatIndent[] = ["spaces2", "spaces4", "tabs"];
 const OPERATOR_PLACEMENTS: readonly OperatorPlacement[] = ["before", "after"];
@@ -144,6 +148,7 @@ export function isRowLimit(value: unknown): value is number {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   cellEditMode: "viewer",
+  referenceView: "popover",
   runTableQueryOnOpen: true,
   defaultRowLimit: 1000,
   colorFill: true,
@@ -233,6 +238,9 @@ function fromStored(stored: unknown): AppSettings {
     cellEditMode: CELL_EDIT_MODES.includes(values.cellEditMode as CellEditMode)
       ? values.cellEditMode as CellEditMode
       : DEFAULT_SETTINGS.cellEditMode,
+    referenceView: REFERENCE_VIEWS.includes(values.referenceView as ReferenceView)
+      ? values.referenceView as ReferenceView
+      : DEFAULT_SETTINGS.referenceView,
     runTableQueryOnOpen: typeof values.runTableQueryOnOpen === "boolean"
       ? values.runTableQueryOnOpen
       : DEFAULT_SETTINGS.runTableQueryOnOpen,

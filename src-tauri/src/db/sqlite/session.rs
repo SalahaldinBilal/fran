@@ -24,8 +24,8 @@ use crate::db::classify::{ClassifiedStatement, SchemaChange, TransactionStep};
 use crate::db::read_query;
 use crate::db::session::{ContextAccess, ContextId, DatabaseSession, OutcomeSink};
 use crate::db::types::{
-    BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ObjectInfo, ObjectKind,
-    ObjectStructure, ReadQuery, RowChange, ServerInfo, SqlTemplate, StatementOutcome, TableDesign, TableForeignKey,
+    BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ForeignKeyDefinition,
+    ObjectInfo, ObjectKind, ObjectStructure, ReadQuery, RowChange, ServerInfo, SqlTemplate, StatementOutcome, TableDesign, TableForeignKey,
     TransactionState,
 };
 use crate::error::{AppError, AppResult};
@@ -191,6 +191,10 @@ impl DatabaseSession for SqliteSession {
 
     async fn column_choices(&self, _database: &str, _table: &str, _column: &str) -> AppResult<Option<ColumnChoices>> {
         Ok(None)
+    }
+
+    async fn table_foreign_keys(&self, database: &str, table: &str) -> AppResult<Vec<ForeignKeyDefinition>> {
+        metadata::foreign_keys(self.meta().as_ref(), database, table).await
     }
 
     async fn foreign_keys(&self, database: &str) -> AppResult<Vec<TableForeignKey>> {
@@ -374,6 +378,7 @@ impl DatabaseSession for SqliteSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::reference::{ReferenceValue, referenced_row};
     use crate::db::types::{CellEdit, ResultSet};
 
     struct TempFile(std::path::PathBuf);
@@ -508,6 +513,47 @@ mod tests {
             .unwrap();
         let outcomes = session.execute(reader, &sql, 10).await.unwrap();
         assert_eq!(outcomes[0].result_sets[0].rows, vec![vec![Some("2".to_string())]]);
+    }
+
+    #[tokio::test]
+    async fn follows_foreign_keys_to_their_rows() {
+        let (session, _file) = session().await;
+        let writer = session.open_context(None, ContextAccess::ReadWrite).await.unwrap();
+        let schema = "PRAGMA foreign_keys = OFF; \
+                      CREATE TABLE devices (uuid BLOB PRIMARY KEY, name TEXT); \
+                      CREATE TABLE seats (hall TEXT, number INTEGER, price REAL, PRIMARY KEY (hall, number)); \
+                      CREATE TABLE bookings (id INTEGER PRIMARY KEY, device BLOB REFERENCES devices, hall TEXT, seat INTEGER, \
+                      FOREIGN KEY (hall, seat) REFERENCES seats (hall, number)); \
+                      INSERT INTO devices VALUES (X'BEEF', 'phone'), (X'CAFE', 'laptop'); \
+                      INSERT INTO seats VALUES ('O''Neil', 7, 12.5), ('O''Neil', 8, 20.5); \
+                      INSERT INTO bookings VALUES (1, X'CAFE', 'O''Neil', 8), (2, X'0001', 'O''Neil', 9)";
+        let outcomes = session.execute(writer, schema, 100).await.unwrap();
+        assert!(outcomes.iter().all(|outcome| outcome.error.is_none()));
+        let bookings = select(&session, writer, "SELECT * FROM bookings ORDER BY id").await;
+
+        let mut found = Vec::new();
+        for row in &bookings.rows {
+            for key in session.table_foreign_keys("main", "bookings").await.unwrap() {
+                let values = key.columns.iter().zip(&key.referenced_columns).map(|(column, target)| {
+                    let index = bookings.columns.iter().position(|meta| meta.name == *column).unwrap();
+                    ReferenceValue {
+                        column: target.clone(),
+                        value: row[index].clone().unwrap(),
+                        category: bookings.columns[index].category,
+                    }
+                });
+                let target =
+                    referenced_row(&session, &key.referenced_database, &key.referenced_table, values.collect()).await.unwrap();
+                found.push((key.referenced_table, target.rows.first().and_then(|row| row.last().cloned().flatten())));
+            }
+        }
+        found.sort();
+        assert_eq!(found, vec![
+            ("devices".to_string(), None),
+            ("devices".to_string(), Some("laptop".to_string())),
+            ("seats".to_string(), None),
+            ("seats".to_string(), Some("20.5".to_string())),
+        ]);
     }
 
     #[tokio::test]

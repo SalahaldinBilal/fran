@@ -8,8 +8,8 @@ use async_trait::async_trait;
 use super::activity::{ActivitySupport, HistoryOrder, QueryHistory, RunningQueries};
 use super::classify::{ClassifiedStatement, PlannedStatement, SchemaChange, TransactionStep};
 use super::types::{
-    BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ObjectInfo, ObjectKind,
-    ObjectStructure, ReadQuery, RowChange, ServerInfo, SqlTemplate, StatementOutcome, TableDesign, TableForeignKey,
+    BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ForeignKeyDefinition,
+    ObjectInfo, ObjectKind, ObjectStructure, ReadQuery, RowChange, ServerInfo, SqlTemplate, StatementOutcome, TableDesign, TableForeignKey,
     TransactionState,
 };
 use crate::error::{AppError, AppResult};
@@ -82,6 +82,9 @@ pub trait DatabaseSession: Send + Sync {
 
     /// The allowed values of an ENUM or SET style column, None for any other column.
     async fn column_choices(&self, database: &str, table: &str, column: &str) -> AppResult<Option<ColumnChoices>>;
+
+    /// The foreign keys one table holds.
+    async fn table_foreign_keys(&self, database: &str, table: &str) -> AppResult<Vec<ForeignKeyDefinition>>;
 
     /// Every foreign key held by a table in `database` or pointing into it.
     async fn foreign_keys(&self, database: &str) -> AppResult<Vec<TableForeignKey>>;

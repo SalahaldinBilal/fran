@@ -64,6 +64,11 @@
   color: var(--warning);
 }
 
+.LinkIcon {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
 .ColumnType {
   max-width: 100%;
   overflow: hidden;
@@ -133,6 +138,7 @@
 }
 
 .Cell {
+  position: relative;
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -171,6 +177,41 @@
   &.Selected {
     box-shadow: inset 0 0 0 1px var(--accent);
     background-color: var(--accent-soft);
+  }
+}
+
+.FollowKey {
+  all: unset;
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-active);
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: var(--transition-colors), opacity var(--duration-fast) var(--ease);
+
+  .Cell:hover &,
+  .Selected & {
+    opacity: 1;
+  }
+
+  // Right-aligned numbers would be under it.
+  .Numeric & {
+    right: auto;
+    left: 4px;
+  }
+
+  &:hover {
+    background-color: var(--accent);
+    color: #fff;
   }
 }
 

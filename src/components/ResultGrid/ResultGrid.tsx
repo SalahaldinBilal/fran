@@ -1,6 +1,6 @@
 import styles from "./ResultGrid.module.scss";
 import { For, Show, createEffect, createMemo, createSignal, createStore, flush, onSettled, untrack } from "solid-js";
-import { Ban, Braces, ClipboardList, Copy, KeyRound, Maximize2, Rows3, TextCursorInput, Trash2, Undo2 } from "@core/icons";
+import { Ban, Braces, ClipboardList, Copy, KeyRound, Link2, Maximize2, Rows3, TextCursorInput, Trash2, Undo2 } from "@core/icons";
 import { ColumnMeta, ValueCategory } from "@core/types";
 import useContextMenuState, { MenuItem } from "@core/states/contextMenuState";
 import useSettingsState, { CellEditMode } from "@core/states/settingsState";
@@ -10,6 +10,10 @@ import { CopyFormat, formatRows } from "@core/helpers/copyRows";
 import { safeInvoke } from "@core/helpers/safeInvoke";
 import { plural } from "@core/helpers";
 import { looksLikeJson } from "@core/helpers/values";
+import { ForeignLinks, Reference, findForeignLinks, referenceOf } from "@core/helpers/foreignKeys";
+import { TooltipOptions } from "@core/states/tooltipState";
+import ColumnTip from "./ColumnTip";
+import ReferencedRow, { ShownReference } from "./ReferencedRow";
 import ValueViewer from "./ValueViewer";
 import { tooltip } from "../Tooltip/Tooltip";
 import { canonicalTemporal, fractionDigitsOf, isZonedType, temporalKind } from "./views/temporal";
@@ -18,6 +22,7 @@ const ROW_HEIGHT = 26;
 const HEADER_HEIGHT = 40;
 const OVERSCAN = 8;
 const CHAR_WIDTH = 7.4;
+const HEADER_ICON_WIDTH = 16;
 const MIN_COLUMN_WIDTH = 72;
 const MAX_COLUMN_WIDTH = 380;
 const SAMPLE_ROWS = 200;
@@ -117,7 +122,61 @@ function ResultGrid(props: ResultGridProps) {
   const [inlineEdit, setInlineEdit] = createSignal<Cell | null>(null);
   const [viewing, setViewing] = createSignal<ViewTarget | null>(null);
   const [widths, setWidths] = createStore<number[]>([]);
+  const [links, setLinks] = createSignal<ForeignLinks>(new Map());
+  const [shownReference, setShownReference] = createSignal<ShownReference | null>(null);
   let viewport!: HTMLDivElement;
+
+  createEffect(() => ({ columns: props.columns, sessionId: props.sessionId }), ({ columns, sessionId }) => {
+    let current = true;
+    setLinks(new Map());
+    setShownReference(null);
+    if (sessionId) {
+      findForeignLinks(sessionId, columns).then(found => {
+        if (!current) return;
+        setLinks(found);
+        setWidths(state => {
+          for (const index of found.keys()) {
+            const icons = columns[index].primaryKey ? 2 : 1;
+            const header = columns[index].name.length * CHAR_WIDTH + 28 + icons * HEADER_ICON_WIDTH;
+            state[index] = Math.max(state[index], Math.round(Math.min(MAX_COLUMN_WIDTH, header)));
+          }
+        });
+      }, () => undefined);
+    }
+    return () => {
+      current = false;
+    };
+  });
+
+  function references(cell: Cell): Reference[] {
+    const row = props.rows[cell.row];
+    return (links().get(cell.column) ?? []).flatMap(link => referenceOf(link, props.columns, row) ?? []);
+  }
+
+  function showReference(reference: Reference, anchor: DOMRect) {
+    setShownReference({ reference, view: settings.referenceView, anchor });
+  }
+
+  function referenceItems(cell: Cell, anchor: DOMRect): MenuItem[] {
+    return references(cell).map(reference => ({
+      label: `Show ${reference.table} row`,
+      icon: Link2,
+      onSelect: () => showReference(reference, anchor),
+    }));
+  }
+
+  function followKey(event: MouseEvent, cell: Cell) {
+    event.stopPropagation();
+    const anchor = (event.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
+    const found = references(cell);
+    if (found.length > 1) openContextMenu(event, referenceItems(cell, anchor));
+    else if (found.length === 1) showReference(found[0], anchor);
+  }
+
+  function columnTip(column: ColumnMeta, index: number): TooltipOptions {
+    const own = links().get(index) ?? [];
+    return { content: () => <ColumnTip column={column} links={own} /> };
+  }
 
   // Measured once per result, so editing a cell doesn't resize its column.
   createEffect(() => ({ columns: props.columns, rows: props.rows }), ({ columns, rows }, previous) => {
@@ -608,7 +667,7 @@ function ResultGrid(props: ResultGridProps) {
     ];
   }
 
-  function cellMenu(cell: Cell): MenuItem[] {
+  function cellMenu(cell: Cell, anchor: DOMRect): MenuItem[] {
     if (isMulti()) {
       const actions = rowActions(selectionRows());
       return actions.length > 0 ? [...selectionCopyItems(), { separator: true }, ...actions] : selectionCopyItems();
@@ -624,6 +683,9 @@ function ResultGrid(props: ResultGridProps) {
     if (!editable) {
       items.push({ label: "Open value", icon: value !== null && looksLikeJson(value) ? Braces : Maximize2, hint: "Enter", onSelect: () => openViewer(cell) });
     }
+
+    const linked = referenceItems(cell, anchor);
+    if (linked.length > 0) items.push({ separator: true }, ...linked);
 
     const editing = props.editing;
     if (!editing) return items;
@@ -712,7 +774,7 @@ function ResultGrid(props: ResultGridProps) {
               const isColumnSelected = createMemo(() => columnSelected(index()));
               return (
                 <div
-                  ref={tooltip(() => `${column.name} ${column.typeName}${column.nullable ? "" : " NOT NULL"}${column.table ? ` (${column.table})` : ""}`)}
+                  ref={tooltip(() => columnTip(column, index()))}
                   class={[styles.HeaderCell, { [styles.Numeric]: NUMERIC.has(column.category), [styles.ColumnSelected]: isColumnSelected() }]}
                   style={{ width: `${widths[index()]}px` }}
                   onMouseDown={event => {
@@ -724,6 +786,7 @@ function ResultGrid(props: ResultGridProps) {
                   <div class={styles.ColumnName}>
                     <Show when={column.primaryKey}><KeyRound size={12} class={styles.KeyIcon} /></Show>
                     <span>{column.name}</span>
+                    <Show when={links().has(index())}><Link2 size={12} class={styles.LinkIcon} /></Show>
                   </div>
                   <div class={styles.ColumnType}>{column.typeName}</div>
                   <div class={styles.Resizer} onMouseDown={event => startResize(event, index())} />
@@ -782,6 +845,7 @@ function ResultGrid(props: ResultGridProps) {
                     const isEditing = createMemo(() => inlineEdit()?.row === row && inlineEdit()?.column === columnIndex);
                     const edited = createMemo(() => props.editing?.isCellEdited(row, columnIndex) ?? false);
                     const usesDefault = createMemo(() => props.editing?.usesDefault(row, columnIndex) ?? false);
+                    const followable = createMemo(() => links().has(columnIndex) && !isEditing() && references({ row, column: columnIndex }).length > 0);
 
                     return (
                       <div
@@ -809,7 +873,7 @@ function ResultGrid(props: ResultGridProps) {
                         onContextMenu={event => {
                           const cell = { row, column: columnIndex };
                           if (!isMulti() || !cellInSelection(cell)) flush(() => selectCell(cell));
-                          openContextMenu(event, cellMenu(cell));
+                          openContextMenu(event, cellMenu(cell, event.currentTarget.getBoundingClientRect()));
                         }}
                       >
                         <Show
@@ -867,6 +931,20 @@ function ResultGrid(props: ResultGridProps) {
                             </button>
                           </div>
                         </Show>
+                        <Show when={followable()}>
+                          <button
+                            class={styles.FollowKey}
+                            aria-label={`Show the row ${column().name} points at`}
+                            tabindex={-1}
+                            onMouseDown={event => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                            }}
+                            onClick={event => followKey(event, { row, column: columnIndex })}
+                          >
+                            <Link2 size={12} />
+                          </button>
+                        </Show>
                       </div>
                     );
                   }}
@@ -877,6 +955,16 @@ function ResultGrid(props: ResultGridProps) {
         </For>
       </div>
 
+      <ReferencedRow
+        sessionId={props.sessionId}
+        shown={shownReference()}
+        onExpand={() => setShownReference(current => current && { ...current, view: "dialog" })}
+        onClose={() => {
+          const fromDialog = shownReference()?.view === "dialog";
+          setShownReference(null);
+          if (fromDialog) viewport.focus({ preventScroll: true });
+        }}
+      />
       <ValueViewer
         cell={viewing()}
         column={viewingColumn()}

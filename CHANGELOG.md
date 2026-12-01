@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Foreign key columns in query results have a link button in their cells, and Show row in the right-click menu, that shows the row the key points at. It opens in a popover, or a dialog if you pick that in Settings > Results.
+
 ### Changed
 
 - Commit in a query tab shows the statements that changed something in the transaction, with their row counts, before it commits. Running a statement that commits on its own, like CREATE TABLE on MySQL, shows them too. Ctrl+click (Cmd+click on macOS) skips it.

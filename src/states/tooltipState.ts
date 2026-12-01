@@ -4,7 +4,8 @@ import { JSX } from "@solidjs/web";
 export type TooltipSide = "top" | "bottom" | "left" | "right";
 
 export type TooltipOptions = {
-  content: JSX.Element,
+  // A function is built only while the tooltip is shown.
+  content: JSX.Element | (() => JSX.Element),
   side?: TooltipSide,
   blocked?: boolean,
 };

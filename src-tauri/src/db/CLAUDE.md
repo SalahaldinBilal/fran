@@ -26,6 +26,7 @@
 - All SQL that the app writes for the user is generated in the driver (`sqlgen.rs`, `design.rs` in each driver module) and shown in `ReviewSqlModal` before it runs. Its `safety` note says whether a failure rolls back: row changes run in a transaction. DDL does too when `ServerInfo.transactionalDdl` is set (Postgres). Otherwise `ServerInfo.atomicDdl` (set by the driver from the server version) says whether each DDL statement is all or nothing. Literals respect the session's quoting rules (`NO_BACKSLASH_ESCAPES` on MySQL, `standard_conforming_strings` on Postgres), read once at connect into `Dialect`.
 - Row changes come in as `RowChange`s to `preview_row_changes`, then `execute_batch` runs them in one transaction on a fresh connection. Rows are matched by primary key, tables without one are read only.
 - The table designer edits a `TableDesign`. Every column, index and foreign key carries `originalName` so `alter_sql` can tell renames from drops and adds. FK drops and adds go in their own ALTER statements around the main one. `design.rs` has tests for the diff, extend them when changing it.
+- `get_foreign_keys` lists one table's keys, and `get_referenced_row` (`reference.rs`) reads the row a key points at through `read_sql`, with `FilterValue::Shown` so each driver writes the value by its category. It runs on a read-only context of its own, never on a tab's connection.
 - "Copy SQL" templates come from `get_object_sql` / `get_database_sql`. INSERT copies come from `insert_rows_sql` through `get_insert_sql`.
 
 ## Slow queries

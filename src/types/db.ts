@@ -224,6 +224,9 @@ export type ObjectStructure = {
   ddl: string | null,
 };
 
+// One column of a foreign key's target, with the value the referencing row holds.
+export type ReferenceValue = { column: string, value: string, category: ValueCategory };
+
 export type CatalogColumn = {
   table: string,
   name: string,

@@ -13,12 +13,13 @@ use super::{
     DatabaseKind,
     activity::{HistoryOrder, QueryHistory, RunningQueries},
     classify::{PlannedStatement, SchemaChange, TransactionStep},
+    reference::{ReferenceValue, referenced_row},
     session::{ContextAccess, ContextId},
     sessions::{OpenSession, SessionInfo, SessionManager},
     split_statements,
     types::{
-        BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ObjectInfo, ObjectKind,
-        ObjectStructure, RowChange, ServerInfo, SqlTemplate, StatementOutcome, StatementRange, TableDesign,
+        BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ForeignKeyDefinition,
+        ObjectInfo, ObjectKind, ObjectStructure, ResultSet, RowChange, ServerInfo, SqlTemplate, StatementOutcome, StatementRange, TableDesign,
         TransactionState,
     },
 };
@@ -180,6 +181,28 @@ pub async fn get_primary_key(
     table: String,
 ) -> AppResult<Vec<String>> {
     sessions.get(&session_id)?.session.primary_key(&database, &table).await
+}
+
+#[tauri::command]
+pub async fn get_foreign_keys(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+    database: String,
+    table: String,
+) -> AppResult<Vec<ForeignKeyDefinition>> {
+    sessions.get(&session_id)?.session.table_foreign_keys(&database, &table).await
+}
+
+#[tauri::command]
+pub async fn get_referenced_row(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+    database: String,
+    table: String,
+    key: Vec<ReferenceValue>,
+) -> AppResult<ResultSet> {
+    let open = sessions.get(&session_id)?;
+    referenced_row(open.session.as_ref(), &database, &table, key).await
 }
 
 #[tauri::command]

@@ -1,0 +1,92 @@
+.Toggle {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    background-color: rgb(255 255 255 / 5%);
+  }
+
+  &:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+}
+
+.Chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform var(--duration-fast) var(--ease);
+
+  &.Open {
+    transform: rotate(90deg);
+  }
+}
+
+.Preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// The line runs down from the middle of the chevron.
+.Children {
+  margin-left: 6px;
+  padding-left: 11px;
+  border-left: 1px solid var(--border-strong);
+}
+
+.Leaf {
+  display: flex;
+  gap: 8px;
+  padding-left: 2px;
+}
+
+.Label {
+  flex-shrink: 0;
+  max-width: 45%;
+  color: #c77dbb;
+  white-space: pre-wrap;
+
+  &.Index {
+    color: var(--text-faint);
+  }
+}
+
+.Value {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+// The same colors the value viewer gives JSON.
+.String {
+  color: #6aab73;
+}
+
+.Number,
+.Word {
+  color: #2aacb8;
+}
+
+.Faint {
+  color: var(--text-muted);
+}
+
+.More {
+  all: unset;
+  padding-left: 2px;
+  color: var(--accent-strong);
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
