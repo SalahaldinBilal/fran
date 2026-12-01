@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex as StdMutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -24,7 +24,7 @@ use super::splitter;
 use super::sqlgen::{self, Dialect};
 use crate::connections::SecretBag;
 use crate::db::activity::{ActivitySupport, HistoryOrder, QueryHistory, RunningQueries};
-use crate::db::classify::{ClassifiedStatement, SchemaChange};
+use crate::db::classify::{ClassifiedStatement, PlannedStatement, SchemaChange, TransactionStep};
 use crate::db::read_query;
 use crate::db::session::{ContextAccess, ContextId, DatabaseSession, OutcomeSink};
 use crate::db::types::{
@@ -68,6 +68,7 @@ struct QueryContext {
     slot: Mutex<Option<LiveConn>>,
     connection_id: AtomicU32,
     transaction: TransactionCell,
+    tables_locked: AtomicBool,
 }
 
 pub struct MysqlSession {
@@ -591,6 +592,25 @@ impl DatabaseSession for MysqlSession {
         classify::schema_change(sql, self.dialect)
     }
 
+    fn transaction_step(&self, sql: &str) -> TransactionStep {
+        classify::transaction_step(sql, self.dialect)
+    }
+
+    async fn plan_transaction(&self, id: ContextId, sql: &str) -> AppResult<Vec<PlannedStatement>> {
+        let context = self.context(id)?;
+        let slot = context.slot.lock().await;
+        let autocommit = slot
+            .as_ref()
+            .and_then(|live| live.conn.last_ok_packet())
+            .is_none_or(|ok| ok.status_flags().contains(StatusFlags::SERVER_STATUS_AUTOCOMMIT));
+        let start = classify::PlanStart {
+            open: context.transaction.get() == TransactionState::Open,
+            autocommit,
+            tables_locked: context.tables_locked.load(Ordering::SeqCst),
+        };
+        Ok(classify::plan(sql, self.dialect, start))
+    }
+
     fn transaction_state(&self, context: ContextId) -> TransactionState {
         self.context(context).map(|context| context.transaction.get()).unwrap_or_default()
     }
@@ -637,6 +657,7 @@ impl DatabaseSession for MysqlSession {
             slot: Mutex::new(None),
             connection_id: AtomicU32::new(0),
             transaction: TransactionCell::default(),
+            tables_locked: AtomicBool::new(false),
         });
 
         {
@@ -683,6 +704,9 @@ impl DatabaseSession for MysqlSession {
             .ensure_live_as(&mut slot, context.database.as_deref(), context.read_only)
             .await?;
         context.connection_id.store(live.conn.id(), Ordering::SeqCst);
+        if connection_before != live.conn.id() {
+            context.tables_locked.store(false, Ordering::SeqCst);
+        }
         if had_transaction && connection_before != live.conn.id() {
             context.transaction.set(TransactionState::None);
             return Err(AppError::general(TRANSACTION_LOST));
@@ -730,6 +754,9 @@ impl DatabaseSession for MysqlSession {
 
             match result {
                 Ok(mut outcome) => {
+                    let locked = context.tables_locked.load(Ordering::SeqCst);
+                    let locked = classify::tables_locked_after(&statement.text, self.dialect, locked);
+                    context.tables_locked.store(locked, Ordering::SeqCst);
                     outcome.elapsed_ms = elapsed_ms;
                     outcome.execution_ms = without_network(outcome.execution_ms);
                     outcome.network_ms = network_ms;

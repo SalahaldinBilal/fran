@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Commit in a query tab shows the statements that changed something in the transaction, with their row counts, before it commits. Running a statement that commits on its own, like CREATE TABLE on MySQL, shows them too. Ctrl+click (Cmd+click on macOS) skips it.
+
+### Fixed
+
+- The Commit and Rollback buttons squeezed the running timer in a query tab's toolbar.
+
 ## [0.4.0] - 2026-11-23
 
 ### Added

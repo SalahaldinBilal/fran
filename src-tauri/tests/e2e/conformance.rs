@@ -31,6 +31,7 @@ pub fn all() -> Vec<Case> {
         lists_foreign_keys_both_ways,
         reports_transactions_per_context,
         notices_a_killed_transaction,
+        predicts_transactions,
     ]
 }
 
@@ -63,6 +64,36 @@ async fn reports_transactions_per_context(ctx: &Ctx) -> TestResult {
 
     ctx.session.close_context(tab).await;
     ctx.session.close_context(other).await;
+    Ok(())
+}
+
+/// The warning before an implicit commit is only right if the plan matches what the server then does.
+async fn predicts_transactions(ctx: &Ctx) -> TestResult {
+    let runs = [
+        "START TRANSACTION; UPDATE items SET name = name; CREATE TABLE plan_made (id INT); DROP TABLE plan_made",
+        "START TRANSACTION; CREATE TEMPORARY TABLE plan_temp (id INT); INSERT INTO plan_temp VALUES (1); \
+         DROP TEMPORARY TABLE plan_temp; ANALYZE TABLE items",
+        "START TRANSACTION; SAVEPOINT a; ROLLBACK TO a; BEGIN; SET autocommit = 1; COMMIT AND CHAIN; ROLLBACK",
+        "SET autocommit = 0; INSERT INTO items (name) VALUES ('plan'); ROLLBACK; \
+         INSERT INTO items (name) VALUES ('plan'); DELETE FROM items WHERE name = 'plan'; SET autocommit = 1",
+        "SET autocommit = 0; LOCK TABLES items WRITE; DELETE FROM items WHERE name = 'plan'; UNLOCK TABLES; SET autocommit = 1",
+        "START TRANSACTION; LOCK TABLES items READ; UNLOCK TABLES",
+    ];
+    for run in runs {
+        let tab = ctx.session.open_context(Some(ctx.ns.clone()), ContextAccess::ReadWrite).await?;
+        let mut wrong = None;
+        for planned in ctx.session.plan_transaction(tab, run).await? {
+            let outcomes = ctx.session.execute(tab, &planned.sql, 10).await?;
+            let state = ctx.session.transaction_state(tab);
+            if outcomes[0].error.is_some() || state != planned.transaction {
+                wrong = Some(format!("{planned:?} ended {state:?}, error {:?}, in: {run}", outcomes[0].error));
+                break;
+            }
+        }
+        // A tab left open keeps its table locks, and the cleanup would wait on them forever.
+        ctx.session.close_context(tab).await;
+        assert!(wrong.is_none(), "{}", wrong.unwrap_or_default());
+    }
     Ok(())
 }
 

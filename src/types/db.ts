@@ -159,8 +159,28 @@ export type SchemaChange =
 // "failed" is Postgres after an error inside a transaction: only ROLLBACK works until then.
 export type TransactionState = "none" | "open" | "failed";
 
+// What a statement means for what its transaction would commit. "restart": another transaction began in its place.
+export type TransactionStep =
+  | { kind: "none" }
+  | { kind: "change" }
+  | { kind: "restart" }
+  | { kind: "savepoint", name: string }
+  | { kind: "rollbackTo", name: string };
+
 // `transaction` is the tab's state right after this statement.
-export type RunOutcome = StatementOutcome & { schemaChange: SchemaChange | null, transaction: TransactionState };
+export type RunOutcome = StatementOutcome & {
+  schemaChange: SchemaChange | null,
+  transaction: TransactionState,
+  transactionStep: TransactionStep,
+};
+
+// `transaction` is the state expected after the statement. `implicitCommit`: it commits the open one without a COMMIT.
+export type PlannedStatement = {
+  sql: string,
+  transactionStep: TransactionStep,
+  transaction: TransactionState,
+  implicitCommit: boolean,
+};
 
 export type StatementRange = {
   start: number,

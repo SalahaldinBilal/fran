@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use super::types::TransactionState;
+
 /// Whether a statement only reads. Agents in read-only mode may only run reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -38,7 +40,7 @@ pub enum Token {
 }
 
 impl Token {
-    fn name(&self) -> Option<&str> {
+    pub fn name(&self) -> Option<&str> {
         match self {
             Self::Word(name) | Self::Identifier(name) => Some(name),
             _ => None,
@@ -393,6 +395,106 @@ pub fn schema_change(sql: &str, syntax: Syntax) -> Option<SchemaChange> {
     Some(SchemaChange::Objects { databases, current })
 }
 
+/// What a statement that ran means for the list of changes an open transaction would commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TransactionStep {
+    /// It changed nothing that a commit would save.
+    None,
+    Change,
+    /// The open transaction ended and another one began in its place.
+    Restart,
+    Savepoint { name: String },
+    RollbackTo { name: String },
+}
+
+/// A statement about to run, with the transaction expected after it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedStatement {
+    pub sql: String,
+    pub transaction_step: TransactionStep,
+    pub transaction: TransactionState,
+    /// It commits the transaction open at that point without being a COMMIT.
+    pub implicit_commit: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TransactionRules {
+    /// BEGIN inside a transaction commits it and starts another one.
+    pub begin_commits: bool,
+    /// SELECT INTO makes a table.
+    pub select_into_creates: bool,
+}
+
+const SESSION_STATEMENTS: [&str; 21] = [
+    "SET", "RESET", "SHOW", "USE", "HELP", "LOCK", "UNLOCK", "DECLARE", "FETCH", "MOVE", "CLOSE", "DISCARD", "PREPARE",
+    "DEALLOCATE", "LISTEN", "UNLISTEN", "KILL", "CHECKPOINT", "HANDLER", "CHECKSUM", "RELEASE",
+];
+
+pub fn transaction_step(sql: &str, syntax: Syntax, rules: TransactionRules) -> TransactionStep {
+    let syntax = Syntax { refuse_backslash_in_double_quotes: false, ..syntax };
+    let Ok(tokens) = tokenize(sql, syntax) else {
+        return TransactionStep::Change;
+    };
+    let first = match tokens.iter().find(|token| **token != Token::Symbol('(')) {
+        None => return TransactionStep::None,
+        Some(Token::Word(word)) => word.as_str(),
+        Some(_) => return TransactionStep::Change,
+    };
+
+    let changes = match first {
+        "BEGIN" | "START" => return if rules.begin_commits { TransactionStep::Restart } else { TransactionStep::None },
+        "COMMIT" | "END" | "ROLLBACK" | "ABORT" => return transaction_end(&tokens),
+        "SAVEPOINT" => return tokens.get(1).and_then(Token::name).map_or(TransactionStep::None, |name| {
+            TransactionStep::Savepoint { name: name.to_string() }
+        }),
+        "PRAGMA" => tokens.contains(&Token::Symbol('=')),
+        "SELECT" | "WITH" | "VALUES" | "TABLE" | "ANALYZE" => query_writes(&tokens, rules),
+        "EXPLAIN" | "DESCRIBE" | "DESC" => {
+            tokens.iter().any(|token| token.is_word("ANALYZE") || token.is_word("ANALYSE")) && query_writes(&tokens, rules)
+        }
+        // MySQL's LOAD DATA and LOAD XML fill a table, Postgres's LOAD only loads a library.
+        "LOAD" => tokens.iter().any(|token| token.is_word("TABLE")),
+        word => !SESSION_STATEMENTS.contains(&word),
+    };
+    if changes { TransactionStep::Change } else { TransactionStep::None }
+}
+
+fn transaction_end(tokens: &[Token]) -> TransactionStep {
+    if let Some(to) = tokens.iter().position(|token| token.is_word("TO")) {
+        let name_at = if tokens.get(to + 1).is_some_and(|token| token.is_word("SAVEPOINT")) && to + 2 < tokens.len() {
+            to + 2
+        } else {
+            to + 1
+        };
+        return tokens.get(name_at).and_then(Token::name).map_or(TransactionStep::None, |name| {
+            TransactionStep::RollbackTo { name: name.to_string() }
+        });
+    }
+    let chains = tokens.windows(2).any(|pair| pair[0].is_word("AND") && pair[1].is_word("CHAIN"));
+    if chains { TransactionStep::Restart } else { TransactionStep::None }
+}
+
+fn query_writes(tokens: &[Token], rules: TransactionRules) -> bool {
+    tokens.iter().enumerate().any(|(index, token)| {
+        let Token::Word(word) = token else { return false };
+        let before = index.checked_sub(1).map(|before| &tokens[before]);
+        let next = tokens.get(index + 1);
+        // `t.update` is a column, and `insert(...)` and `replace(...)` are functions.
+        if before == Some(&Token::Symbol('.')) || next == Some(&Token::Symbol('(')) {
+            return false;
+        }
+        match word.as_str() {
+            "INSERT" | "DELETE" | "MERGE" => true,
+            "REPLACE" => next.is_some_and(|next| next.is_word("INTO")),
+            "UPDATE" => !before.is_some_and(|before| before.is_word("FOR") || before.is_word("KEY")),
+            "INTO" => rules.select_into_creates,
+            _ => false,
+        }
+    })
+}
+
 pub fn classify_statement(sql: &str, rules: &Rules) -> StatementAccess {
     let tokens = match tokenize(sql, rules.syntax) {
         Ok(tokens) => tokens,
@@ -608,6 +710,68 @@ mod tests {
         assert_eq!(schema_change("insert into shop.orders values (1)", MYSQL), None);
         assert_eq!(schema_change("CREATE USER 'ana'@'%' IDENTIFIED BY 'x'", MYSQL), None);
         assert_eq!(schema_change("select 'create database x'", MYSQL), None);
+    }
+
+    fn step(sql: &str) -> TransactionStep {
+        transaction_step(sql, RULES.syntax, TransactionRules { begin_commits: false, select_into_creates: true })
+    }
+
+    fn mysql_step(sql: &str) -> TransactionStep {
+        transaction_step(sql, MYSQL, TransactionRules { begin_commits: true, select_into_creates: false })
+    }
+
+    #[test]
+    fn a_commit_lists_statements_that_write() {
+        for sql in [
+            "-- fix\nupdate users set name = 'x'",
+            "with gone as (delete from t returning *) select * from gone",
+            "select * into copy from t",
+            "explain analyze update t set a = 1",
+            "create table t (id int)",
+            "call archive_orders()",
+        ] {
+            assert_eq!(step(sql), TransactionStep::Change, "{sql}");
+        }
+        assert_eq!(mysql_step("replace into t values (1)"), TransactionStep::Change);
+        assert_eq!(mysql_step("load data local infile 'a.csv' into table t"), TransactionStep::Change);
+    }
+
+    #[test]
+    fn a_commit_leaves_out_statements_that_only_read_or_lock() {
+        for sql in [
+            "select * from t for update",
+            "select * from t for no key update",
+            "select replace(a, 'x', 'y'), t.update from t",
+            "select 'insert into t'",
+            "explain delete from t",
+            "set local lock_timeout = '1s'",
+            "release savepoint a",
+            "-- nothing here",
+        ] {
+            assert_eq!(step(sql), TransactionStep::None, "{sql}");
+        }
+        assert_eq!(mysql_step(r#"select "a\n" from t"#), TransactionStep::None);
+        assert_eq!(mysql_step("select insert(a, 1, 2, 'x') into @v from t"), TransactionStep::None);
+    }
+
+    #[test]
+    fn a_rollback_to_a_savepoint_finds_it_however_its_written() {
+        let saved = TransactionStep::Savepoint { name: "BEFORE".into() };
+        let undone = TransactionStep::RollbackTo { name: "BEFORE".into() };
+        assert_eq!(step("savepoint before"), saved);
+        assert_eq!(mysql_step("SAVEPOINT `before`"), saved);
+        for sql in ["rollback to before", "ROLLBACK TO SAVEPOINT Before", "rollback work to savepoint \"before\""] {
+            assert_eq!(step(sql), undone, "{sql}");
+        }
+        assert_eq!(step("rollback"), TransactionStep::None);
+    }
+
+    #[test]
+    fn a_transaction_that_starts_over_drops_what_came_before() {
+        assert_eq!(mysql_step("start transaction"), TransactionStep::Restart);
+        assert_eq!(step("begin"), TransactionStep::None);
+        assert_eq!(step("commit and chain"), TransactionStep::Restart);
+        assert_eq!(step("rollback and no chain"), TransactionStep::None);
     }
 
     #[test]

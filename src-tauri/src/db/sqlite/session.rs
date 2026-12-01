@@ -20,7 +20,7 @@ use super::source;
 use super::splitter;
 use super::sqlgen;
 use crate::db::activity::{ActivitySupport, HistoryOrder, QueryHistory};
-use crate::db::classify::{ClassifiedStatement, SchemaChange};
+use crate::db::classify::{ClassifiedStatement, SchemaChange, TransactionStep};
 use crate::db::read_query;
 use crate::db::session::{ContextAccess, ContextId, DatabaseSession, OutcomeSink};
 use crate::db::types::{
@@ -203,6 +203,10 @@ impl DatabaseSession for SqliteSession {
 
     fn schema_change(&self, sql: &str) -> Option<SchemaChange> {
         classify::schema_change(sql)
+    }
+
+    fn transaction_step(&self, sql: &str) -> TransactionStep {
+        classify::transaction_step(sql)
     }
 
     fn transaction_state(&self, context: ContextId) -> TransactionState {

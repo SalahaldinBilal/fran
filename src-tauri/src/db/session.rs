@@ -3,7 +3,7 @@ use std::sync::{Mutex, PoisonError};
 use async_trait::async_trait;
 
 use super::activity::{ActivitySupport, HistoryOrder, QueryHistory, RunningQueries};
-use super::classify::{ClassifiedStatement, SchemaChange};
+use super::classify::{ClassifiedStatement, PlannedStatement, SchemaChange, TransactionStep};
 use super::types::{
     BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ObjectInfo, ObjectKind,
     ObjectStructure, ReadQuery, RowChange, ServerInfo, SqlTemplate, StatementOutcome, TableDesign, TableForeignKey,
@@ -85,6 +85,15 @@ pub trait DatabaseSession: Send + Sync {
 
     /// What one statement that ran changed in the schema tree, by this session's quoting rules.
     fn schema_change(&self, sql: &str) -> Option<SchemaChange>;
+
+    /// What one statement that ran means for what an open transaction would commit.
+    fn transaction_step(&self, sql: &str) -> TransactionStep;
+
+    /// What running `sql` would do to the context's transaction, without running it. Empty where no statement
+    /// commits on its own.
+    async fn plan_transaction(&self, _context: ContextId, _sql: &str) -> AppResult<Vec<PlannedStatement>> {
+        Ok(Vec::new())
+    }
 
     /// Whether the query context has a transaction open, as of its last statement.
     fn transaction_state(&self, context: ContextId) -> TransactionState;

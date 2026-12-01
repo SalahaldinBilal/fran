@@ -331,6 +331,7 @@ pub fn run() {
             db::commands::execute_query,
             db::commands::get_transaction_state,
             db::commands::check_transaction,
+            db::commands::plan_transaction,
             db::commands::cancel_query,
             db::commands::split_sql,
             db::commands::list_columns,

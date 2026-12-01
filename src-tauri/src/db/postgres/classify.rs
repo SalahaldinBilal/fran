@@ -1,6 +1,8 @@
 use super::splitter;
 use super::sqlgen::Dialect;
-use crate::db::classify::{self as shared, ClassifiedStatement, Rules, SchemaChange, Syntax, classify_statement};
+use crate::db::classify::{
+    self as shared, ClassifiedStatement, Rules, SchemaChange, Syntax, TransactionRules, TransactionStep, classify_statement,
+};
 
 /// Functions that write, lock, signal other sessions, touch server files, or run SQL from a string.
 const DENIED_FUNCTIONS: [&str; 62] = [
@@ -92,6 +94,11 @@ pub fn with_row_limit(sql: &str, dialect: Dialect, row_limit: usize) -> Option<S
 
 pub fn schema_change(sql: &str, dialect: Dialect) -> Option<SchemaChange> {
     shared::schema_change(sql, rules(dialect).syntax)
+}
+
+pub fn transaction_step(sql: &str, dialect: Dialect) -> TransactionStep {
+    let transactions = TransactionRules { begin_commits: false, select_into_creates: true };
+    shared::transaction_step(sql, rules(dialect).syntax, transactions)
 }
 
 pub fn classify(sql: &str, dialect: Dialect) -> Vec<ClassifiedStatement> {

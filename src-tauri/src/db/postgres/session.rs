@@ -23,7 +23,7 @@ use super::sqlgen::{self, Dialect};
 use super::types::TypeCache;
 use crate::connections::SecretBag;
 use crate::db::activity::{ActivitySupport, HistoryOrder, QueryHistory, RunningQueries};
-use crate::db::classify::{ClassifiedStatement, SchemaChange};
+use crate::db::classify::{ClassifiedStatement, SchemaChange, TransactionStep};
 use crate::db::read_query;
 use crate::db::session::{ContextAccess, ContextId, DatabaseSession, OutcomeSink};
 use crate::db::types::{
@@ -414,6 +414,10 @@ impl DatabaseSession for PostgresSession {
 
     fn schema_change(&self, sql: &str) -> Option<SchemaChange> {
         classify::schema_change(sql, self.dialect())
+    }
+
+    fn transaction_step(&self, sql: &str) -> TransactionStep {
+        classify::transaction_step(sql, self.dialect())
     }
 
     fn transaction_state(&self, context: ContextId) -> TransactionState {

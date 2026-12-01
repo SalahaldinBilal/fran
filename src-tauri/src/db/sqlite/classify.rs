@@ -1,6 +1,7 @@
 use super::splitter;
 use crate::db::classify::{
-    self as shared, ClassifiedStatement, Rules, SchemaChange, StatementAccess, Syntax, Token, classify_statement,
+    self as shared, ClassifiedStatement, Rules, SchemaChange, StatementAccess, Syntax, Token, TransactionRules, TransactionStep,
+    classify_statement,
 };
 
 const DENIED_FUNCTIONS: [&str; 5] = ["LOAD_EXTENSION", "WRITEFILE", "READFILE", "EDIT", "FTS3_TOKENIZER"];
@@ -95,6 +96,10 @@ pub fn with_row_limit(sql: &str, row_limit: usize) -> Option<String> {
 
 pub fn schema_change(sql: &str) -> Option<SchemaChange> {
     shared::schema_change(sql, SYNTAX)
+}
+
+pub fn transaction_step(sql: &str) -> TransactionStep {
+    shared::transaction_step(sql, SYNTAX, TransactionRules::default())
 }
 
 pub fn classify(sql: &str) -> Vec<ClassifiedStatement> {

@@ -18,7 +18,8 @@ export type ReviewSqlModalProps = {
   title: string,
   description: string,
   dialect: SQLDialect,
-  safety: ApplySafety,
+  // Null when the statements already ran, like the ones a commit saves.
+  safety: ApplySafety | null,
   applyLabel?: string,
   cancelLabel?: string,
   // Resolves to an error message to show, or null when everything ran.
@@ -60,7 +61,7 @@ function ReviewSqlModal(props: ReviewSqlModalProps) {
   });
   const script = createMemo(() => (props.statements ?? []).map(statement => `${statement};`).join("\n\n"));
 
-  const note = createMemo(() => safetyNote(props.safety, props.statements?.length ?? 0));
+  const note = createMemo(() => (props.safety ? safetyNote(props.safety, props.statements?.length ?? 0) : null));
 
   async function apply() {
     setApplying(true);

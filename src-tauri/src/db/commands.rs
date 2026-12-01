@@ -12,7 +12,7 @@ use tauri::{State, ipc::Channel};
 use super::{
     DatabaseKind,
     activity::{HistoryOrder, QueryHistory, RunningQueries},
-    classify::SchemaChange,
+    classify::{PlannedStatement, SchemaChange, TransactionStep},
     session::{ContextAccess, ContextId},
     sessions::{OpenSession, SessionInfo, SessionManager},
     split_statements,
@@ -221,9 +221,12 @@ pub async fn execute_query(
     let session = &open.session;
     session
         .execute_streaming(context_id, &sql, row_limit, &|outcome| {
-            let schema_change = if outcome.error.is_none() { session.schema_change(&outcome.sql) } else { None };
+            let (schema_change, transaction_step) = match outcome.error {
+                None => (session.schema_change(&outcome.sql), session.transaction_step(&outcome.sql)),
+                Some(_) => (None, TransactionStep::None),
+            };
             let transaction = session.transaction_state(context_id);
-            if on_outcome.send(RunOutcome { outcome, schema_change, transaction }).is_ok() {
+            if on_outcome.send(RunOutcome { outcome, schema_change, transaction, transaction_step }).is_ok() {
                 sent.fetch_add(1, Ordering::SeqCst);
             }
         })
@@ -240,6 +243,7 @@ pub struct RunOutcome {
     schema_change: Option<SchemaChange>,
     /// The tab's transaction right after this statement.
     transaction: TransactionState,
+    transaction_step: TransactionStep,
 }
 
 /// For a run that failed before any statement, like a reconnect that lost the open transaction.
@@ -250,6 +254,17 @@ pub async fn get_transaction_state(
     context_id: ContextId,
 ) -> AppResult<TransactionState> {
     Ok(sessions.get(&session_id)?.session.transaction_state(context_id))
+}
+
+/// Asked before a run, so the tab can show what a statement like CREATE TABLE would commit on MySQL.
+#[tauri::command]
+pub async fn plan_transaction(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+    context_id: ContextId,
+    sql: String,
+) -> AppResult<Vec<PlannedStatement>> {
+    sessions.get(&session_id)?.session.plan_transaction(context_id, &sql).await
 }
 
 /// Polled while a tab has a transaction open, so the tab notices when the server closed its connection.

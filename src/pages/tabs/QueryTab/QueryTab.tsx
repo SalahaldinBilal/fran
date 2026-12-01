@@ -23,6 +23,7 @@ import usePromptState from "@core/states/promptState";
 import useToastState from "@core/states/toastState";
 import { ResultSet, RunOutcome, StatementOutcome, StatementRange, TransactionState } from "@core/types";
 import { statementAt } from "@core/helpers/statements";
+import { TransactionEntry, implicitCommits, nextTransactionLog, transactionChanges } from "@core/helpers/transactions";
 import SqlEditor, { SqlEditorApi } from "@core/components/SqlEditor/SqlEditor";
 import ResultGrid, { GridEditing } from "@core/components/ResultGrid/ResultGrid";
 import ReviewSqlModal, { ApplySafety } from "@core/components/ReviewSqlModal/ReviewSqlModal";
@@ -54,6 +55,13 @@ type ResultEntry = {
 
 // `inTransaction`: the tab had a transaction open when the review started, so the changes join it.
 type Review = { entry: ResultEntry, target: EditTarget, statements: string[], inTransaction: boolean };
+type CommitReview = {
+  statements: string[],
+  title: string,
+  description: string,
+  applyLabel: string,
+  resolve: (confirmed: boolean) => void,
+};
 // `inTransaction`: a transaction was open before or after the statement, so it opened, ran in or ended one.
 type ShownOutcome = RunOutcome & { inTransaction: boolean };
 type RunMode = "current" | "after" | "all";
@@ -62,6 +70,13 @@ type RunStat = { label: string, value: string, hint: string };
 const SPLIT_DELAY = 200;
 const TRANSACTION_CHECK_MS = 30_000;
 type View = number | "messages";
+
+const LABEL_LENGTH = 60;
+
+function statementLabel(sql: string): string {
+  const line = sql.replace(/^(\s*(--|#).*(\n|$))+/, "").replace(/\s+/g, " ").trim();
+  return line.length > LABEL_LENGTH ? `${line.slice(0, LABEL_LENGTH)}...` : line;
+}
 
 function outcomeSummary(outcome: StatementOutcome): string {
   if (outcome.error) {
@@ -101,6 +116,7 @@ function QueryTab(props: QueryTabProps) {
   const [hasRun, setHasRun] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [review, setReview] = createSignal<Review | null>(null);
+  const [commitReview, setCommitReview] = createSignal<CommitReview | null>(null);
   const [roundTrip, setRoundTrip] = createSignal(0);
   const [filterText, setFilterText] = createSignal("");
   const filter = createMemo(() => filterText().trim());
@@ -109,6 +125,7 @@ function QueryTab(props: QueryTabProps) {
 
   let editor: SqlEditorApi | undefined;
   let contextId: number | null = null;
+  let transactionLog: TransactionEntry[] = [];
   let splitTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(splitTimer));
   let body!: HTMLDivElement;
@@ -225,6 +242,16 @@ function QueryTab(props: QueryTabProps) {
     return () => clearInterval(timer);
   });
 
+  createEffect(transaction, state => {
+    if (state !== "open") closeCommitReview();
+  });
+
+  function recordTransaction(outcome: RunOutcome, before: TransactionState) {
+    const summary = outcome.schemaChange ? null : outcomeSummary(outcome);
+    transactionLog = nextTransactionLog(transactionLog, outcome, before, summary);
+    workspace.setTabTransaction(props.sessionId, props.tab.id, outcome.transaction);
+  }
+
   async function checkTransaction() {
     const id = contextId;
     if (id === null || running() || transaction() === "none") return;
@@ -335,19 +362,73 @@ function QueryTab(props: QueryTabProps) {
     return mode === "after" ? text.slice(ranges[index].start) : ranges[index].text;
   }
 
+  async function confirmDiscard(): Promise<boolean> {
+    if (pendingChanges() === 0) return true;
+    return confirm({
+      title: "Discard changes?",
+      message: `${plural(pendingChanges(), "unapplied change")} in the results will be lost.`,
+      confirmLabel: "Discard and run",
+      danger: true,
+    });
+  }
+
+  async function commit(force: boolean) {
+    const changes = transactionChanges(transactionLog);
+    if (force || changes.length === 0) return run("all", "COMMIT", force);
+    if (!(await confirmDiscard()) || transaction() !== "open" || running()) return;
+    const confirmed = await reviewCommit({
+      statements: changes,
+      title: "Commit transaction",
+      description: `${plural(changes.length, "change")} in ${props.tab.title}`,
+      applyLabel: "Commit",
+    });
+    if (confirmed) await run("all", "COMMIT", true);
+  }
+
+  function reviewCommit(review: Omit<CommitReview, "resolve">): Promise<boolean> {
+    // The editor would keep taking keys behind the dialog.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return new Promise(resolve => setCommitReview({ ...review, resolve }));
+  }
+
+  function closeCommitReview() {
+    untrack(commitReview)?.resolve(false);
+    setCommitReview(null);
+  }
+
+  async function applyCommitReview(): Promise<string | null> {
+    commitReview()?.resolve(true);
+    return null;
+  }
+
+  // On some servers statements like CREATE TABLE commit the open transaction. Resolves to whether to run them.
+  async function confirmImplicitCommit(sql: string): Promise<boolean> {
+    const id = await ensureContext();
+    const plan = await safeInvoke("plan_transaction", { sessionId: props.sessionId, contextId: id, sql });
+    const commits = implicitCommits(plan, transactionLog, transaction());
+    if (commits.length === 0) return true;
+
+    const only = commits.length === 1 ? commits[0] : null;
+    const confirmed = await reviewCommit({
+      statements: only
+        ? only.changes
+        : commits.flatMap(({ sql: committer, changes }) =>
+          changes.map((change, index) => (index === 0 ? `-- Committed by ${statementLabel(committer)}\n${change}` : change)),
+        ),
+      title: "This run commits a transaction",
+      description: only
+        ? `${statementLabel(only.sql)} commits ${plural(only.changes.length, "change")}. Rollback can't undo them after that.`
+        : `${plural(commits.length, "statement")} commit changes on their own. Rollback can't undo them after that.`,
+      applyLabel: "Run and commit",
+    });
+    editor?.focus();
+    return confirmed;
+  }
+
   // `given` runs that SQL instead of the editor's, for Commit and Rollback. `force` drops unapplied grid changes without asking.
   async function run(mode: RunMode, given?: string, force = false) {
     if (running()) return;
-
-    if (!force && pendingChanges() > 0) {
-      const discard = await confirm({
-        title: "Discard changes?",
-        message: `${plural(pendingChanges(), "unapplied change")} in the results will be lost.`,
-        confirmLabel: "Discard and run",
-        danger: true,
-      });
-      if (!discard) return;
-    }
+    if (!force && !(await confirmDiscard())) return;
 
     let sql: string | null;
     try {
@@ -358,9 +439,29 @@ function QueryTab(props: QueryTabProps) {
     }
     if (!sql?.trim()) return;
 
+    if (running()) return;
     setRunning(true);
     setStartedAt(Date.now());
     setNow(Date.now());
+    if (given === undefined && !force) {
+      try {
+        if (!(await confirmImplicitCommit(sql))) {
+          setRunning(false);
+          return;
+        }
+      } catch (error) {
+        if (isAppError(error) && error.detail.kind === "notFound") contextId = null;
+        setRunning(false);
+        setHasRun(true);
+        clearResults();
+        setRunError(error);
+        setView("messages");
+        void refreshTransaction();
+        return;
+      }
+      setStartedAt(Date.now());
+      setNow(Date.now());
+    }
     setRunError(null);
     setHasRun(true);
 
@@ -380,8 +481,8 @@ function QueryTab(props: QueryTabProps) {
       }
       received.push(outcome);
       addOutcome({ ...outcome, inTransaction: before !== "none" || outcome.transaction !== "none" });
+      recordTransaction(outcome, before);
       before = outcome.transaction;
-      workspace.setTabTransaction(props.sessionId, props.tab.id, outcome.transaction);
       if (received.length >= expected) allReceived();
     };
 
@@ -422,13 +523,15 @@ function QueryTab(props: QueryTabProps) {
   // run on the tab's own connection and become part of it. Resolves to an error message, or null.
   async function runInOpenTransaction(statements: string[]): Promise<string | null> {
     const received: RunOutcome[] = [];
+    let before = transaction();
     let expected = Infinity;
     let allReceived!: () => void;
     const receivedAll = new Promise<void>(resolve => { allReceived = resolve; });
     const channel = new Channel<RunOutcome>();
     channel.onmessage = outcome => {
       received.push(outcome);
-      workspace.setTabTransaction(props.sessionId, props.tab.id, outcome.transaction);
+      recordTransaction(outcome, before);
+      before = outcome.transaction;
       if (received.length >= expected) allReceived();
     };
 
@@ -528,42 +631,42 @@ function QueryTab(props: QueryTabProps) {
 
   return (
     <div class={styles.QueryTab}>
-      <div class={styles.Toolbar}>
+      <div class={[styles.Toolbar, { [styles.Crowded]: transaction() !== "none" }]}>
         <Button variant="primary" size="sm" onClick={event => run("all", undefined, skipsConfirm(event))} disabled={running()} tooltip="Run everything, or the selection (Ctrl+Shift+Enter)">
           <Play size={12} />
-          Run all
+          <span class={styles.MainLabel}>Run all</span>
         </Button>
         <Button size="sm" onClick={event => run("current", undefined, skipsConfirm(event))} disabled={running()} tooltip="Run the highlighted statement, or the selection (Ctrl+Enter)">
           <StepForward size={14} />
-          Run
+          <span class={styles.MainLabel}>Run</span>
         </Button>
         <Button size="sm" onClick={event => run("after", undefined, skipsConfirm(event))} disabled={running()} tooltip="Run the highlighted statement and everything after it">
           <ArrowDownToLine size={14} />
-          Run all after
+          <span class={styles.MinorLabel}>Run all after</span>
         </Button>
         <Button size="sm" onClick={stop} disabled={!running()} tooltip="Stop the running query">
           <Square size={12} />
-          Stop
+          <span class={styles.MinorLabel}>Stop</span>
         </Button>
         <div class={styles.Separator} />
         <Select size="sm" value={rowLimit()} items={ROW_LIMITS} onChange={changeRowLimit} />
         <Button size="sm" onClick={formatSql} tooltip="Format the SQL, or only the selection (Shift+Alt+F)">
           <WandSparkles size={14} />
-          Format
+          <span class={styles.MinorLabel}>Format</span>
         </Button>
         <Button size="sm" onClick={saveAsQuery} disabled={saving()} tooltip="Save as a new saved query (Ctrl+S)">
           <Save size={14} />
-          Save as query
+          <span class={styles.MinorLabel}>Save as query</span>
         </Button>
         <div class={styles.Spacer} />
         <Show when={transaction() !== "none"}>
           <div class={[styles.Transaction, { [styles.TransactionFailed]: transaction() === "failed" }]}>
             <span class={styles.TransactionLabel} ref={tooltip(transactionHint)}>
               <Layers size={13} />
-              {transaction() === "failed" ? "Transaction failed" : "Transaction open"}
+              <span class={styles.MainLabel}>{transaction() === "failed" ? "Transaction failed" : "Transaction open"}</span>
             </span>
             <Show when={transaction() === "open"}>
-              <Button size="sm" variant="subtle" disabled={running()} onClick={event => run("all", "COMMIT", skipsConfirm(event))} tooltip="Run COMMIT in this tab">
+              <Button size="sm" variant="subtle" disabled={running()} onClick={event => commit(skipsConfirm(event))} tooltip="Show what changed, then run COMMIT in this tab">
                 <Check size={13} />
                 Commit
               </Button>
@@ -577,7 +680,8 @@ function QueryTab(props: QueryTabProps) {
         <Show when={running()}>
           <span class={styles.Status}>
             <Spinner size={12} />
-            Running {formatDuration(now() - startedAt())}
+            <span class={styles.StatusLabel}>Running</span>
+            {formatDuration(now() - startedAt())}
           </span>
         </Show>
       </div>
@@ -780,6 +884,16 @@ function QueryTab(props: QueryTabProps) {
         safety={reviewSafety()}
         onApply={applyReview}
         onClose={() => setReview(null)}
+      />
+      <ReviewSqlModal
+        statements={commitReview()?.statements ?? null}
+        title={commitReview()?.title ?? ""}
+        description={commitReview()?.description ?? ""}
+        dialect={dialect}
+        safety={null}
+        applyLabel={commitReview()?.applyLabel}
+        onApply={applyCommitReview}
+        onClose={closeCommitReview}
       />
     </div>
   );
