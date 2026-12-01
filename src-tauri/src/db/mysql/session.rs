@@ -26,7 +26,7 @@ use crate::connections::SecretBag;
 use crate::db::activity::{ActivitySupport, HistoryOrder, QueryHistory, RunningQueries};
 use crate::db::classify::{ClassifiedStatement, PlannedStatement, SchemaChange, TransactionStep};
 use crate::db::read_query;
-use crate::db::session::{ContextAccess, ContextId, DatabaseSession, OutcomeSink};
+use crate::db::session::{CLOSE_GRACE, ContextAccess, ContextId, DatabaseSession, OutcomeSink};
 use crate::db::types::{
     BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ObjectInfo, ObjectKind, ObjectStructure,
     ReadQuery, RowChange, ServerInfo, SqlTemplate, StatementOutcome, TRANSACTION_LOST, TableDesign, TableForeignKey,
@@ -831,17 +831,21 @@ impl DatabaseSession for MysqlSession {
             Err(_) => Vec::new(),
         };
 
-        for context in contexts {
-            let taken = context.slot.lock().await.take();
-            if let Some(live) = taken {
+        let goodbye = async {
+            for context in contexts {
+                let taken = context.slot.lock().await.take();
+                if let Some(live) = taken {
+                    let _ = live.conn.disconnect().await;
+                }
+            }
+
+            let meta = self.meta.lock().await.take();
+            if let Some(live) = meta {
                 let _ = live.conn.disconnect().await;
             }
-        }
-
-        let meta = self.meta.lock().await.take();
-        if let Some(live) = meta {
-            let _ = live.conn.disconnect().await;
-        }
+        };
+        // A running query or a dead link would hold the tunnel or VPN open.
+        let _ = tokio::time::timeout(CLOSE_GRACE, goodbye).await;
 
         if let Ok(mut transport) = self.transport.lock() {
             transport.take();

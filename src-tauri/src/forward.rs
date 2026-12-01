@@ -9,6 +9,7 @@ use tauri::async_runtime::JoinHandle;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpListener,
+    task::JoinSet,
 };
 
 /// A local port that relays every accepted connection to a remote stream,
@@ -47,13 +48,21 @@ impl LocalForward {
         let open_remote = Arc::new(open_remote);
 
         let task = tauri::async_runtime::spawn(async move {
-            while let Ok((mut socket, peer)) = listener.accept().await {
-                let open_remote = open_remote.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Ok(mut remote) = open_remote(peer).await {
-                        let _ = tokio::io::copy_bidirectional(&mut socket, &mut remote).await;
+            // Dropped with this task, which ends the relays still open and frees what `open_remote` holds.
+            let mut relays = JoinSet::new();
+            loop {
+                tokio::select! {
+                    accepted = listener.accept() => {
+                        let Ok((mut socket, peer)) = accepted else { break };
+                        let open_remote = open_remote.clone();
+                        relays.spawn(async move {
+                            if let Ok(mut remote) = open_remote(peer).await {
+                                let _ = tokio::io::copy_bidirectional(&mut socket, &mut remote).await;
+                            }
+                        });
                     }
-                });
+                    Some(_) = relays.join_next() => {}
+                }
             }
         });
 
@@ -83,5 +92,48 @@ pub async fn open_named_pipe(
             }
             Err(error) => return Err(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::Mutex, time::Duration};
+
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpStream,
+    };
+
+    use super::*;
+
+    #[tokio::test]
+    async fn closing_a_forward_ends_its_open_relays() {
+        let user = Arc::new(());
+        let (near, mut far) = tokio::io::duplex(64);
+        let near = Mutex::new(Some(near));
+        let held = user.clone();
+        let forward = LocalForward::start(0, move |_| {
+            let _ = &held;
+            let remote = near.lock().unwrap().take();
+            async move { remote.ok_or_else(|| io::Error::other("used")) }
+        })
+        .await
+        .unwrap();
+
+        let mut client = TcpStream::connect(("127.0.0.1", forward.port)).await.unwrap();
+        client.write_all(b"ping").await.unwrap();
+        let mut buffer = [0u8; 4];
+        far.read_exact(&mut buffer).await.unwrap();
+
+        drop(forward);
+        let ended = tokio::time::timeout(Duration::from_secs(5), far.read(&mut buffer)).await;
+        assert_eq!(ended.expect("the relay kept running").unwrap(), 0);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while Arc::strong_count(&user) > 1 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the relay kept its VPN user");
     }
 }

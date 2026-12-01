@@ -23,7 +23,7 @@ pub mod vpn_store;
 
 use std::sync::Arc;
 
-use tauri::{Manager, RunEvent};
+use tauri::{AppHandle, Manager, RunEvent, webview::PageLoadEvent};
 
 use agent::{AgentHost, CloseReason};
 use connections::ConnectionStore;
@@ -43,6 +43,21 @@ use ssh_store::SshStore;
 use vault::Vault;
 use vpn::manager::VpnManager;
 use vpn_store::VpnStore;
+
+/// A page that loads has no tabs, so whatever the page before it left open is closed. Forwards aren't tabs and stay.
+fn close_tab_connections(app: &AppHandle) {
+    if let Some(files) = app.try_state::<Arc<SftpManager>>() {
+        files.close_all();
+    }
+    if let Some(terminals) = app.try_state::<Arc<TerminalManager>>() {
+        terminals.close_all();
+    }
+    if let Some(sessions) = app.try_state::<SessionManager>() {
+        for open in sessions.drain() {
+            tauri::async_runtime::spawn(async move { open.session.close().await });
+        }
+    }
+}
 
 pub fn run() {
     // reqwest and tokio-tungstenite are built without a provider of their own, so every https client needs this first.
@@ -66,6 +81,11 @@ pub fn run() {
                 if window.label() == "main" {
                     tray::on_close_requested(window, api);
                 }
+            }
+        })
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
+                close_tab_connections(webview.app_handle());
             }
         })
         .setup(|app| {

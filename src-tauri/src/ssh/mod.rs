@@ -337,6 +337,9 @@ impl client::Handler for HostKeyCheck {
 
 pub type SshHandle = client::Handle<HostKeyCheck>;
 
+// A dead link can't take the goodbye, and the VPN is only let go of after it.
+const DISCONNECT_GRACE: Duration = Duration::from_secs(3);
+
 /// Every hop of a route, outermost first. Dropping it disconnects them, innermost first.
 pub struct SshConnection {
     handles: Vec<Arc<SshHandle>>,
@@ -353,7 +356,8 @@ impl Drop for SshConnection {
         }
         tauri::async_runtime::spawn(async move {
             for handle in handles {
-                let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+                let goodbye = handle.disconnect(russh::Disconnect::ByApplication, "", "en");
+                let _ = tokio::time::timeout(DISCONNECT_GRACE, goodbye).await;
             }
             drop(vpn);
         });

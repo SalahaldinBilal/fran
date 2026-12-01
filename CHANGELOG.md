@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A VPN could keep counting users after everything using it was closed, so its tunnel never closed on its own.
 - The Commit and Rollback buttons squeezed the running timer in a query tab's toolbar.
 
 ## [0.4.0] - 2026-11-23

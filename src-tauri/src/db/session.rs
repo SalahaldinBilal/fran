@@ -1,4 +1,7 @@
-use std::sync::{Mutex, PoisonError};
+use std::{
+    sync::{Mutex, PoisonError},
+    time::Duration,
+};
 
 use async_trait::async_trait;
 
@@ -12,6 +15,9 @@ use super::types::{
 use crate::error::{AppError, AppResult};
 
 pub type ContextId = u32;
+
+/// How long closing a session waits for its connections to say goodbye.
+pub const CLOSE_GRACE: Duration = Duration::from_secs(3);
 
 /// A read-only context is held read-only by the server where the server can do that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -25,7 +25,7 @@ use crate::connections::SecretBag;
 use crate::db::activity::{ActivitySupport, HistoryOrder, QueryHistory, RunningQueries};
 use crate::db::classify::{ClassifiedStatement, SchemaChange, TransactionStep};
 use crate::db::read_query;
-use crate::db::session::{ContextAccess, ContextId, DatabaseSession, OutcomeSink};
+use crate::db::session::{CLOSE_GRACE, ContextAccess, ContextId, DatabaseSession, OutcomeSink};
 use crate::db::types::{
     BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, DatabaseInfo, DatabaseSize, DesignOptions, ObjectInfo, ObjectKind,
     ObjectStructure, ReadQuery, RowChange, ServerInfo, SqlTemplate, StatementOutcome, TRANSACTION_LOST, TableDesign,
@@ -669,12 +669,16 @@ impl DatabaseSession for PostgresSession {
     }
 
     async fn close(&self) {
-        self.close_contexts().await;
+        let goodbye = async {
+            self.close_contexts().await;
 
-        let meta = self.meta.lock().await.take();
-        if let Some(live) = meta {
-            live.conn.close().await;
-        }
+            let meta = self.meta.lock().await.take();
+            if let Some(live) = meta {
+                live.conn.close().await;
+            }
+        };
+        // A running query or a dead link would hold the tunnel or VPN open.
+        let _ = tokio::time::timeout(CLOSE_GRACE, goodbye).await;
 
         if let Ok(mut transport) = self.transport.lock() {
             transport.take();
