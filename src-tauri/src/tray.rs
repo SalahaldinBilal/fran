@@ -115,8 +115,9 @@ fn build_menu(app: &AppHandle, items: &[TrayItem]) -> tauri::Result<Menu<Wry>> {
         Box::new(MenuItem::with_id(app, "open", "Open Fran", true, None::<&str>)?),
         Box::new(PredefinedMenuItem::separator(app)?),
     ];
-    for item in items {
-        if item.separator_before {
+    for (index, item) in items.iter().enumerate() {
+        // "Open Fran" already has a separator after it.
+        if item.separator_before && index > 0 {
             owned.push(Box::new(PredefinedMenuItem::separator(app)?));
         }
         match item.checked {

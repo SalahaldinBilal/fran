@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Closing a connection, or switching back to one, could freeze the window for a moment when its database has many tables.
+- The tray menu had an empty gap under Open Fran.
 - A VPN could keep counting users after everything using it was closed, so its tunnel never closed on its own.
 - The Commit and Rollback buttons squeezed the running timer in a query tab's toolbar.
 
