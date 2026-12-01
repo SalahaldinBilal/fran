@@ -1,5 +1,5 @@
 import styles from "./SchemaBrowser.module.scss";
-import { For, Match, Show, Switch, createMemo, createSignal, untrack } from "solid-js";
+import { For, Match, Show, Switch, createMemo, createSignal, snapshot, untrack } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import { ChevronRight, CircleAlert, Database, Folder, Search } from "@core/icons";
 import useWorkspaceState from "@core/states/workspaceState";
@@ -53,7 +53,7 @@ function SchemaTree(props: { sessionId: string }) {
 
     return databases.filter(database =>
       database.name.toLowerCase().includes(query)
-      || (session()?.objects[database.name]?.items ?? []).some(object => object.name.toLowerCase().includes(query)),
+      || snapshot(session()?.objects[database.name]?.items ?? []).some(object => object.name.toLowerCase().includes(query)),
     );
   });
 
@@ -122,8 +122,10 @@ function SchemaTree(props: { sessionId: string }) {
     const selected = createMemo(() => session()?.selectedDatabase === name());
     const objects = createMemo(() => session()?.objects[name()]);
     const size = createMemo(() => session()?.databaseSizes[name()]);
+    // A snapshot because a load replaces the whole list. Tracking every object made closing the tab freeze.
+    const allObjects = createMemo<ObjectInfo[]>(() => snapshot(objects()?.items ?? []));
     const filteredObjects = createMemo(() => {
-      const items = objects()?.items ?? [];
+      const items = allObjects();
       const query = needle();
       if (!query || name().toLowerCase().includes(query)) return items;
       return items.filter(object => object.name.toLowerCase().includes(query));

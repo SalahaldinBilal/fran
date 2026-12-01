@@ -60,7 +60,13 @@ export function createRowEdits(source: Accessor<ResultSet | null>): RowEdits {
   const rows = createMemo(() => {
     const current = source();
     if (!current) return [];
-    return [...current.rows.map(withCellEdits), ...edits.inserted.map(row => row.values)];
+    // Only edited rows are read, since looking each row up would track every one of them.
+    const shown = current.rows.slice();
+    for (const key of Object.keys(edits.cells)) {
+      const index = Number(key);
+      if (index < shown.length) shown[index] = withCellEdits(shown[index], index);
+    }
+    return [...shown, ...edits.inserted.map(row => row.values)];
   });
 
   const editing: GridEditing = {

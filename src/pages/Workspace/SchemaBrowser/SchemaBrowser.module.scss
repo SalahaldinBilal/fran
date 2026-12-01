@@ -114,6 +114,8 @@
   cursor: default;
   user-select: none;
   transition: var(--transition-colors);
+  // Rows scrolled out of view skip layout, which adds up with thousands of tables.
+  content-visibility: auto;
 
   &:hover {
     background-color: var(--surface-hover);
