@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-01
+
 ### Fixed
 
 - Syncing computers on different versions of Fran: an older one could delete settings and sync choices it doesn't know, or overwrite an item saved by a newer one. Items an older version couldn't read never arrived after it was updated.
