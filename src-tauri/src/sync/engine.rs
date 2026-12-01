@@ -373,9 +373,12 @@ impl Engine {
         if known.as_ref().is_some_and(|known| known.revision >= change.revision) {
             return Ok(());
         }
-        let unfollowed = RecordState { revision: change.revision, hash: String::new(), deleted: change.deleted, modified_at: change.modified_at, base: None };
-        if category_of(key).is_none() || kept_local(&applying.file, key) {
+        let unfollowed = RecordState { revision: change.revision, hash: String::new(), deleted: change.deleted, modified_at: change.modified_at, base: None, unread: false };
+        if kept_local(&applying.file, key) {
             return applying.set_record(key, unfollowed);
+        }
+        if category_of(key).is_none() {
+            return applying.set_record(key, RecordState { unread: true, ..unfollowed });
         }
 
         let hasher = applying.hasher;
@@ -429,7 +432,7 @@ impl Engine {
             return applying.set_record(key, unfollowed);
         }
 
-        let followed = RecordState { revision: change.revision, hash: remote_hash.clone(), deleted: false, modified_at: change.modified_at, base: merge_base(key, &change.content) };
+        let followed = RecordState { revision: change.revision, hash: remote_hash.clone(), deleted: false, modified_at: change.modified_at, base: merge_base(key, &change.content), unread: false };
 
         // Both sides changed one setting. Each part goes to whichever side changed it, the newer edit only where both did.
         if dirty
@@ -484,7 +487,7 @@ impl Engine {
         };
         if written.is_err() {
             // Written by a newer Fran in a shape this one can't store. Left alone until this one is updated.
-            return applying.set_record(key, unfollowed);
+            return applying.set_record(key, RecordState { unread: true, ..unfollowed });
         }
         let category = category_of(key).unwrap_or(Category::Connections);
         let stand_in = Item { key: key.to_string(), category, group: None, owner: None, pinned: None, label: label_of(key, &change.content), content: change.content.clone() };
@@ -577,6 +580,9 @@ impl Engine {
             }
             let hash = hasher.of(&item.content);
             let record = cloud.records.get(&item.key);
+            if record.is_some_and(|record| record.unread) || cloud.rechecking.contains(&item.key) {
+                continue;
+            }
             if record.is_some_and(|record| follows(record) && record.hash == hash) || refused.get(&item.key) == Some(&hash) {
                 continue;
             }
@@ -663,7 +669,7 @@ impl Engine {
                         let hash = if change.deleted { String::new() } else { hasher.of(&change.content) };
                         let cloud = file.cloud_mut(cloud_id).ok_or_else(unknown_cloud)?;
                         let base = if change.deleted { None } else { merge_base(key, &change.content) };
-                        cloud.records.insert(key.clone(), RecordState { revision: *revision, hash, deleted: change.deleted, modified_at: change.modified_at, base });
+                        cloud.records.insert(key.clone(), RecordState { revision: *revision, hash, deleted: change.deleted, modified_at: change.modified_at, base, unread: false });
                         cloud.dirty_since.remove(key);
                         if change.deleted {
                             cloud.refs.remove(key);
@@ -722,16 +728,52 @@ impl Engine {
     fn note_duplicates(&self, cloud_id: &str) -> AppResult<()> {
         let file = self.state.read(Clone::clone)?;
         let items = self.collect(&file)?;
-        let found = duplicates::find(&file, file.cloud(cloud_id).ok_or_else(unknown_cloud)?, &items);
-        if found.is_empty() {
+        let cloud = file.cloud(cloud_id).ok_or_else(unknown_cloud)?;
+        let rechecked = cloud.rechecking.clone();
+        let mut found = duplicates::find(&file, cloud, &items);
+        // After an update only what was pulled again is new. The rest was settled before.
+        if !rechecked.is_empty() {
+            found.retain(|duplicate| rechecked.contains(&duplicate.remote));
+        }
+        if found.is_empty() && rechecked.is_empty() {
             return Ok(());
         }
+        let listed = !found.is_empty();
         self.state.update(|file| {
+            file.cloud_mut(cloud_id).ok_or_else(unknown_cloud)?.rechecking.clear();
             file.duplicates.extend(found);
             Ok(())
         })?;
-        self.events.changed();
+        if listed {
+            self.events.changed();
+        }
         Ok(())
+    }
+
+    /// The first time a new version syncs: whatever the version before couldn't read is pulled again.
+    fn recheck_after_update(&self) -> AppResult<()> {
+        let version = env!("CARGO_PKG_VERSION");
+        if self.state.read(|file| file.app_version == version)? {
+            return Ok(());
+        }
+        self.state.update(|file| {
+            // Fran up to 0.4.1 didn't mark unread records, so there any live one it didn't follow counts.
+            let unmarked = file.app_version.is_empty();
+            let local: BTreeSet<String> = file.routes.items.iter().filter(|(_, target)| **target == Target::Local).map(|(key, _)| key.clone()).collect();
+            for cloud in &mut file.clouds {
+                let skipped = |key: &str, record: &RecordState| record.unread || (unmarked && !record.deleted && record.hash.is_empty() && !local.contains(key));
+                let keys: BTreeSet<String> = cloud.records.iter().filter(|(key, record)| skipped(key, record)).map(|(key, _)| key.clone()).collect();
+                if keys.is_empty() {
+                    continue;
+                }
+                cloud.records.retain(|key, _| !keys.contains(key));
+                cloud.cursor = 0;
+                cloud.rechecking.extend(keys);
+            }
+            shared_routes::learn(file);
+            file.app_version = version.to_string();
+            Ok(())
+        })
     }
 
     /// None settles every one listed. `merge` keeps the cloud's copy, else both stay and the local one is sent too.
@@ -774,7 +816,12 @@ impl Engine {
     async fn sync_with(&self, cloud_id: &str, provider: &dyn Provider) -> AppResult<PassSummary> {
         let mut summary = PassSummary::default();
         self.set_step(cloud_id, SyncStep::Checking);
-        let mut first_pull = self.cloud(cloud_id)?.cursor == 0;
+        {
+            let _local = self.local.lock().await;
+            self.recheck_after_update()?;
+        }
+        let cloud = self.cloud(cloud_id)?;
+        let mut first_pull = cloud.cursor == 0 || !cloud.rechecking.is_empty();
         for _ in 0..MAX_ROUNDS {
             let mut found = Vec::new();
             loop {
@@ -1004,6 +1051,7 @@ impl Engine {
                         dirty_since: BTreeMap::new(),
                         refs: BTreeMap::new(),
                         last_sync: None,
+                        rechecking: BTreeSet::new(),
                     }),
                 }
                 // Items another computer moved here were waiting for this sign-in, and so were its defaults.

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -81,6 +81,9 @@ pub struct RecordState {
     /// Settings only: the content last agreed on, so two edits to different parts of one setting can both be kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<serde_json::Value>,
+    /// Written by a newer Fran in a form this version can't store. The cloud's copy is never overwritten from here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +108,9 @@ pub struct Cloud {
     pub refs: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     pub last_sync: Option<i64>,
+    /// Being pulled again after an update, because the version before couldn't read them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub rechecking: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +148,11 @@ pub struct SyncFile {
     pub moved: BTreeMap<String, String>,
     /// Category defaults another computer set to a cloud this one isn't signed into, by that cloud's identity.
     pub waiting_routes: BTreeMap<Category, String>,
+    /// Category defaults under names this version doesn't know, kept as they came so a newer Fran's choices survive.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub unknown_routes: BTreeMap<String, serde_json::Value>,
+    /// The Fran that last synced on this computer. Empty up to 0.4.1.
+    pub app_version: String,
     /// Found after a first pull and not settled yet. The local side isn't sent until then.
     pub duplicates: Vec<Duplicate>,
 }
@@ -155,6 +166,8 @@ impl Default for SyncFile {
             replaced: Vec::new(),
             moved: BTreeMap::new(),
             waiting_routes: BTreeMap::new(),
+            unknown_routes: BTreeMap::new(),
+            app_version: String::new(),
             duplicates: Vec::new(),
         }
     }

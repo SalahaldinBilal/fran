@@ -20,7 +20,7 @@ fn name(category: Category) -> Option<String> {
 }
 
 pub fn item(file: &SyncFile) -> Item {
-    let mut content = Map::new();
+    let mut content: Map<String, Value> = file.unknown_routes.clone().into_iter().collect();
     for category in Category::ALL.into_iter().filter(|category| shared(*category)) {
         let value = match file.routes.categories.get(&category) {
             Some(Target::Cloud(id)) => file.cloud(id).map(|cloud| json!({ "cloud": cloud.identity })),
@@ -48,24 +48,46 @@ pub fn apply(file: &mut SyncFile, content: &Value) {
     for category in Category::ALL.into_iter().filter(|category| shared(*category)) {
         file.routes.categories.remove(&category);
         file.waiting_routes.remove(&category);
-        let Some(value) = name(category).and_then(|name| content.get(&name)) else {
-            continue;
-        };
-        if value.as_str() == Some("withItem") {
-            if category.is_secret() {
-                file.routes.categories.insert(category, Target::WithItem);
-            }
-            continue;
+        if let Some(value) = name(category).and_then(|name| content.get(&name)) {
+            set(file, category, value);
         }
-        let Some(identity) = value.get("cloud").and_then(Value::as_str) else {
-            continue;
-        };
-        match file.cloud_by_identity(identity).map(|cloud| cloud.id.clone()) {
-            Some(id) => {
-                file.routes.categories.insert(category, Target::Cloud(id));
-            }
+    }
+    let names = content.as_object().into_iter().flatten();
+    file.unknown_routes = names.filter(|(name, _)| named(name).is_none()).map(|(name, value)| (name.clone(), value.clone())).collect();
+}
+
+fn named(name: &str) -> Option<Category> {
+    serde_json::from_value(Value::String(name.to_string())).ok()
+}
+
+fn set(file: &mut SyncFile, category: Category, value: &Value) {
+    if value.as_str() == Some("withItem") {
+        if category.is_secret() {
+            file.routes.categories.insert(category, Target::WithItem);
+        }
+        return;
+    }
+    let Some(identity) = value.get("cloud").and_then(Value::as_str) else {
+        return;
+    };
+    match file.cloud_by_identity(identity).map(|cloud| cloud.id.clone()) {
+        Some(id) => {
+            file.routes.categories.insert(category, Target::Cloud(id));
+        }
+        None => {
+            file.waiting_routes.insert(category, identity.to_string());
+        }
+    }
+}
+
+/// After an update: defaults that waited for a version that knows their category.
+pub fn learn(file: &mut SyncFile) {
+    for (name, value) in std::mem::take(&mut file.unknown_routes) {
+        match named(&name) {
+            Some(category) if shared(category) => set(file, category, &value),
+            Some(_) => {}
             None => {
-                file.waiting_routes.insert(category, identity.to_string());
+                file.unknown_routes.insert(name, value);
             }
         }
     }

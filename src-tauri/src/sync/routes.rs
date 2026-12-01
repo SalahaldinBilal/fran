@@ -69,6 +69,7 @@ mod tests {
             dirty_since: BTreeMap::new(),
             refs: BTreeMap::new(),
             last_sync: None,
+            rechecking: Default::default(),
         }
     }
 

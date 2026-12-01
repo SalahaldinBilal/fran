@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -142,13 +142,38 @@ impl Computer {
     fn new() -> Self {
         let (dir, stores) = new_folder();
         let clouds: Arc<Mutex<HashMap<String, Arc<MemoryCloud>>>> = Arc::default();
+        let engine = Self::start(&dir, stores, &clouds);
+        Self { dir, engine, clouds }
+    }
+
+    fn start(dir: &Path, stores: Stores, clouds: &Arc<Mutex<HashMap<String, Arc<MemoryCloud>>>>) -> Arc<Engine> {
         let known = clouds.clone();
         let opener: Opener = Arc::new(move |cloud| {
             let found = known.lock().unwrap().get(&cloud.identity).cloned().ok_or_else(|| AppError::general("No such cloud"))?;
             Ok(Arc::new(MemoryProvider(found)) as Arc<dyn Provider>)
         });
-        let engine = Engine::new(stores, Arc::new(SyncStore::load(dir.join("sync.json"))), opener, Arc::new(Quiet));
-        Self { dir, engine, clouds }
+        Engine::new(stores, Arc::new(SyncStore::load(dir.join("sync.json"))), opener, Arc::new(Quiet))
+    }
+
+    /// Closes Fran, changes sync.json the way another version would have left it, and starts Fran again.
+    fn restart_with(&mut self, change: impl FnOnce(&mut Value)) {
+        let path = self.dir.join("sync.json");
+        let mut file: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        change(&mut file);
+        std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+        let stores = self.stores();
+        let stores = Stores {
+            connections: stores.connections.clone(),
+            ssh: stores.ssh.clone(),
+            vpn: stores.vpn.clone(),
+            secrets: stores.secrets.clone(),
+            saved_queries: stores.saved_queries.clone(),
+            snippets: stores.snippets.clone(),
+            known_hosts: stores.known_hosts.clone(),
+            settings: stores.settings.clone(),
+            vault: stores.vault.clone(),
+        };
+        self.engine = Self::start(&self.dir, stores, &self.clouds);
     }
 
     /// Signs into a cloud and returns its id on this computer.
@@ -738,6 +763,127 @@ async fn two_computers_changing_different_parts_of_one_setting_keep_both() {
     assert_eq!(format(&laptop), json!({ "dateStyle": "local", "nullText": "(null)" }));
     assert_eq!(format(&desktop), json!({ "dateStyle": "local", "nullText": "(null)" }));
     assert!(desktop.engine.view().unwrap().replaced.is_empty());
+}
+
+/// Adds a record the way a newer Fran would have pushed it.
+fn push_from_newer(cloud: &MemoryCloud, key: &str, content: Value) {
+    let revision = cloud.latest().get(key).map(|record| record.revision).unwrap_or(0) + 1;
+    let modified_at = crate::ssh_store::now_millis();
+    cloud.log.lock().unwrap().push(Incoming { key: key.to_string(), revision, deleted: false, moved_to: None, modified_at, refs: BTreeMap::new(), content });
+}
+
+#[tokio::test]
+async fn an_item_the_version_before_could_not_read_arrives_after_the_update() {
+    // 0.4.1 left no mark on such a record. Versions after it do.
+    for marked in [false, true] {
+        let Pair { laptop, mut desktop, .. } = pair().await;
+        laptop.save_connection("c1", "Prod", None).await;
+        laptop.save_connection("mine", "Not here", None).await;
+        laptop.sync().await;
+        desktop.sync().await;
+        desktop.engine.set_item_routes(vec!["connection:mine".into()], Some(Target::Local)).await.unwrap();
+        desktop.delete_connection("mine").await;
+        laptop.save_connection("mine", "Still not here", None).await;
+        laptop.sync().await;
+        desktop.sync().await;
+
+        desktop.stores().connections.update(|file| {
+            file.connections.clear();
+            Ok(())
+        }).unwrap();
+        desktop.restart_with(|file| {
+            let record = &mut file["clouds"][0]["records"]["connection:c1"];
+            record["hash"] = json!("");
+            if marked {
+                record["unread"] = json!(true);
+                file["appVersion"] = json!("0.0.1");
+            } else {
+                file.as_object_mut().unwrap().remove("appVersion");
+            }
+        });
+        desktop.sync().await;
+        assert_eq!(desktop.connection_name("c1").as_deref(), Some("Prod"), "marked: {marked}");
+        assert_eq!(desktop.connection_name("mine"), None, "what was kept off this computer stays off");
+
+        laptop.sync().await;
+        assert_eq!(laptop.connection_name("mine").as_deref(), Some("Still not here"));
+        assert!(desktop.engine.view().unwrap().duplicates.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_newer_version_of_an_item_this_one_cannot_read_is_not_overwritten() {
+    let Pair { cloud, laptop, desktop, .. } = pair().await;
+    laptop.save_connection("c1", "Prod", None).await;
+    laptop.sync().await;
+    desktop.sync().await;
+
+    push_from_newer(&cloud, "connection:c1", json!({ "id": "c1", "name": "Prod", "kind": "aDatabaseFromTheFuture", "options": {} }));
+    desktop.sync().await;
+    desktop.save_connection("c1", "Renamed here", None).await;
+    desktop.sync().await;
+    assert_eq!(cloud.latest()["connection:c1"].content["kind"], "aDatabaseFromTheFuture");
+    assert_eq!(desktop.connection_name("c1").as_deref(), Some("Renamed here"));
+}
+
+#[tokio::test]
+async fn a_category_default_this_version_does_not_know_survives_a_change_made_here() {
+    let Pair { cloud, laptop, desktop, laptop_cloud } = pair().await;
+    laptop.route(Category::Settings, &laptop_cloud).await;
+    laptop.sync().await;
+    let mut routes = cloud.latest()["routes:categories"].content.clone();
+    routes["aCategoryFromTheFuture"] = json!({ "cloud": "home" });
+    push_from_newer(&cloud, "routes:categories", routes);
+
+    desktop.sync().await;
+    let desktop_cloud = desktop.engine.view().unwrap().clouds[0].id.clone();
+    desktop.route(Category::Snippets, &desktop_cloud).await;
+    desktop.sync().await;
+    let sent = cloud.latest()["routes:categories"].content.clone();
+    assert_eq!(sent["snippets"], json!({ "cloud": "home" }));
+    assert_eq!(sent["aCategoryFromTheFuture"], json!({ "cloud": "home" }));
+}
+
+#[tokio::test]
+async fn a_category_default_takes_effect_once_an_update_knows_its_category() {
+    let Pair { laptop, mut desktop, laptop_cloud, .. } = pair().await;
+    laptop.route(Category::Settings, &laptop_cloud).await;
+    laptop.sync().await;
+    desktop.sync().await;
+    desktop.restart_with(|file| {
+        file["unknownRoutes"] = json!({ "snippets": { "cloud": "home" }, "aCategoryFromTheFuture": { "cloud": "home" } });
+        file["appVersion"] = json!("0.0.1");
+    });
+    desktop.sync().await;
+    let view = desktop.engine.view().unwrap();
+    assert_eq!(view.routes.categories.get(&Category::Snippets), Some(&Target::Cloud(view.clouds[0].id.clone())));
+    assert!(std::fs::read_to_string(desktop.dir.join("sync.json")).unwrap().contains("aCategoryFromTheFuture"));
+}
+
+#[tokio::test]
+async fn a_settings_save_does_not_delete_what_a_newer_version_synced() {
+    let Pair { cloud, laptop, desktop, laptop_cloud, .. } = pair().await;
+    laptop.route(Category::Settings, &laptop_cloud).await;
+    laptop.stores().settings.update(|file| {
+        file.save(json!({ "colorFill": true, "fromTheFuture": { "a": 1 }, "terminal": { "fontSize": 13, "fromTheFuture": "x" } }));
+        Ok(())
+    }).unwrap();
+    laptop.noticed().await;
+    laptop.sync().await;
+    desktop.sync().await;
+
+    // The desktop's window knows neither the new setting nor the new part of the terminal's.
+    desktop.stores().settings.update(|file| {
+        file.save(json!({ "colorFill": false, "terminal": { "fontSize": 15 } }));
+        Ok(())
+    }).unwrap();
+    desktop.noticed().await;
+    desktop.sync().await;
+    laptop.sync().await;
+
+    assert!(!cloud.latest()["setting:fromTheFuture"].deleted);
+    let settings = laptop.stores().settings.read(|file| file.settings.clone()).unwrap().unwrap();
+    assert_eq!(settings, json!({ "colorFill": false, "fromTheFuture": { "a": 1 }, "terminal": { "fontSize": 15, "fromTheFuture": "x" } }));
 }
 
 #[tokio::test]
