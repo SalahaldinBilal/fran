@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-01
+
 ### Added
 
 - Foreign key columns in query results have a link button in their cells, and Show row in the right-click menu, that shows the row the key points at. It opens in a popover, or a dialog if you pick that in Settings > Results.
