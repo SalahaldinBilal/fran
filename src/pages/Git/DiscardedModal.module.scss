@@ -1,0 +1,75 @@
+.Body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 160px;
+}
+
+.Center {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+
+.Note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.List {
+  overflow-y: auto;
+  max-height: 360px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.Row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+
+  & + & {
+    border-top: 1px solid var(--border);
+  }
+}
+
+.Text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.When {
+  color: var(--text-strong);
+}
+
+.Files {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.File + .File::before,
+.File + .More::before {
+  content: ", ";
+  color: var(--text-muted);
+}
+
+.File {
+  font-family: var(--font-mono);
+}
+
+.More {
+  color: var(--text-faint);
+}
+
+.Deleted {
+  text-decoration: line-through;
+}

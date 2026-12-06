@@ -1,0 +1,143 @@
+.Looking {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 160px;
+  color: var(--text-muted);
+  font-size: var(--font-md);
+}
+
+.Body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.All {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.List {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  max-height: 380px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.Row {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 12px;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  & + & {
+    border-top: 1px solid var(--border);
+  }
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+
+  &.Added {
+    cursor: default;
+
+    &:hover {
+      background-color: transparent;
+    }
+
+    .Name,
+    .Icon {
+      color: var(--text-muted);
+    }
+  }
+}
+
+.Icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-muted);
+
+  &.Private {
+    color: var(--warning);
+  }
+}
+
+// Like the clone dialog's owners: the name, then what it is in a lighter tone.
+.Section {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 4px;
+  background-color: var(--surface);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.SectionName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.SectionKind {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: 400;
+}
+
+.Name {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  font-size: var(--font-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Where {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 16px;
+  padding: 0 7px;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-active);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.Note {
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}

@@ -2,8 +2,8 @@ import styles from "./App.module.scss";
 import { For, Show, createMemo, onSettled } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import {
-  Bot, Cloud as CloudIcon, CloudAlert, CloudCheck, CloudSync, Database, FolderOpen, House, KeyRound, Lock, LucideIcon, Settings, Shield,
-  ShieldCheck, SquareTerminal, X,
+  Bot, Cloud as CloudIcon, CloudAlert, CloudCheck, CloudSync, Database, FolderOpen, GitBranch, House, KeyRound, Lock, LucideIcon, Settings, Shield,
+  ShieldCheck, SquarePlus, SquareTerminal, X,
 } from "@core/icons";
 import useSyncState, { OverallSync } from "./states/syncState";
 import AddCloudModal from "./components/CloudModals/AddCloudModal";
@@ -21,12 +21,27 @@ import ContextMenuHost from "./components/ContextMenu/ContextMenuHost";
 import TooltipHost from "./components/Tooltip/TooltipHost";
 import Prompts from "./components/Prompts/Prompts";
 import PortForwardModal from "./components/PortForwardModal/PortForwardModal";
+import CloneModal from "./pages/Git/CloneModal";
+import SshRepositoryModal from "./pages/Git/SshRepositoryModal";
+import PublishModal from "./pages/Git/PublishModal";
+import SignInModals from "./pages/Git/SignInModals";
+import DiscardedModal from "./pages/Git/DiscardedModal";
+import TagModal from "./pages/Git/TagModal";
+import StashModal from "./pages/Git/StashModal";
+import RebasePlanModal from "./pages/Git/RebasePlanModal";
+import WorktreeModal from "./pages/Git/WorktreeModal";
+import CreateRequestModal from "./pages/Git/CreateRequestModal";
+import MergeRequestModal from "./pages/Git/MergeRequestModal";
+import RepositorySettingsModal from "./pages/Git/RepositorySettingsModal";
+import AddRepositoriesModal from "./pages/Git/AddRepositoriesModal";
 import HostEditor from "./components/HostEditor/HostEditor";
 import SshImportModal from "./components/SshImport/SshImportModal";
 import Secrets from "./pages/Secrets/Secrets";
 import TerminalPage from "./pages/Terminal/Terminal";
 import SftpPage from "./pages/Sftp/Sftp";
 import useSftpState from "./states/sftpState";
+import GitPage from "./pages/Git/Git";
+import useGitState from "./states/gitState";
 import SnippetEditor from "./components/SnippetEditor/SnippetEditor";
 import ForwardRuleEditor from "./components/ForwardRuleEditor/ForwardRuleEditor";
 import useSshState from "./states/sshState";
@@ -141,6 +156,19 @@ function App() {
           movable: true,
         };
       }
+      if (tab.kind === "git") {
+        const current = useGitState.tab(tab.id);
+        const status = current?.status;
+        return {
+          id: tab.id,
+          label: useGitState.repository(current?.repositoryId ?? null)?.name ?? "Git",
+          icon: GitBranch,
+          busy: Boolean(current?.opening || current?.busy),
+          modified: Boolean(status && status.all > 0),
+          closable: true,
+          movable: true,
+        };
+      }
       if (tab.kind === "terminal") {
         const host = useSshState.host(useTerminalState.tab(tab.id)?.hostId ?? "");
         const connecting = Object.values(useTerminalState.tab(tab.id)?.panes ?? {}).some(pane => pane.status === "connecting");
@@ -185,8 +213,25 @@ function App() {
     previous,
     workspace.store.globalTabs.flatMap(tab => (tab.kind === "sftp" ? [tab.id] : [])),
   ));
+  const gitIds = createMemo<string[]>((previous = []) => keepOrder(
+    previous,
+    workspace.store.globalTabs.flatMap(tab => (tab.kind === "git" ? [tab.id] : [])),
+  ));
+  const gitOn = createMemo(() => featureOn("git"));
+  const gitActive = createMemo(() => workspace.store.globalTabs.some(tab => tab.kind === "git" && tab.id === workspace.store.activeGlobalTabId));
+  const gitTooltip = createMemo(() => (gitActive() ? "New Git tab" : "Git"));
 
   installGlobalContextMenu();
+
+  // A middle click or the menu opens another Git tab from anywhere.
+  function watchGitButton(button: HTMLButtonElement) {
+    button.addEventListener("auxclick", event => {
+      if (event.button === 1) void useGitState.openNewGitTab();
+    });
+    button.addEventListener("contextmenu", event => {
+      useContextMenuState.openContextMenu(event, [{ label: "New Git tab", icon: SquarePlus, onSelect: () => void useGitState.openNewGitTab() }]);
+    });
+  }
 
   function openAgents() {
     agent.setView("activity");
@@ -267,6 +312,11 @@ function App() {
               >
                 <KeyRound size={16} />
               </Button>
+              <Show when={gitOn()}>
+                <Button icon size="sm" tooltip={gitTooltip()} onClick={() => void (gitActive() ? useGitState.openNewGitTab() : useGitState.openGit())} ref={watchGitButton}>
+                  <GitBranch size={16} />
+                </Button>
+              </Show>
               <Show when={vpnOn()}>
                 <Button
                   icon
@@ -341,6 +391,13 @@ function App() {
             </div>
           )}
         </For>
+        <For each={gitIds()}>
+          {tabId => (
+            <div class={[styles.Page, { [styles.Hidden]: workspace.store.activeGlobalTabId !== tabId }]}>
+              <GitPage tabId={tabId} />
+            </div>
+          )}
+        </For>
         <Show when={agentsOpen()}>
           <div class={[styles.Page, { [styles.Hidden]: workspace.store.activeGlobalTabId !== AGENTS_TAB_ID }]}>
             <Agents />
@@ -372,6 +429,19 @@ function App() {
       <VpnLogModal />
       <Prompts />
       <PortForwardModal />
+      <CloneModal />
+      <SshRepositoryModal />
+      <PublishModal />
+      <SignInModals />
+      <DiscardedModal />
+      <TagModal />
+      <StashModal />
+      <RebasePlanModal />
+      <WorktreeModal />
+      <CreateRequestModal />
+      <MergeRequestModal />
+      <RepositorySettingsModal />
+      <AddRepositoriesModal />
       <HostEditor />
       <VpnEditor />
       <SnippetEditor />

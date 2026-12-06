@@ -1,7 +1,8 @@
 import styles from "./Home.module.scss";
 import { Show, createMemo, createSignal, onSettled } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { ArrowLeftRight, Check, CodeXml, Database, Download, LayoutGrid, Plus, RotateCcw, Search, Server, Shield, ShieldAlert } from "@core/icons";
+import { ArrowLeftRight, Check, CodeXml, Database, Download, FolderGit, LayoutGrid, Plus, RotateCcw, Search, Server, Shield, ShieldAlert } from "@core/icons";
+import useGitState from "@core/states/gitState";
 import useVpnEditorState from "@core/states/vpnEditorState";
 import useSettingsState from "@core/states/settingsState";
 import useHostEditorState from "@core/states/hostEditorState";
@@ -84,6 +85,13 @@ function Home() {
       { label: "Port forward", icon: ArrowLeftRight, onSelect: () => useForwardRulesState.openEditor(null) },
       ...(featureOn("ssh") ? [{ label: "Snippet", icon: CodeXml, onSelect: () => useSnippetsState.openEditor(null) }] : []),
       ...(featureOn("vpn") ? [{ label: "VPN", icon: Shield, onSelect: () => useVpnEditorState.open(null) }] : []),
+      ...(featureOn("git")
+        ? [
+          { label: "Clone a repository", icon: Download, onSelect: () => useGitState.openClone(null) },
+          { label: "Add a repository folder", icon: FolderGit, onSelect: () => void useGitState.addRepository(null) },
+          { label: "Open a repository on an SSH host", icon: Server, onSelect: () => useGitState.openOnHost(null) },
+        ]
+        : []),
       { separator: true },
       { label: "Import from ~/.ssh/config", icon: Download, onSelect: useSshImportState.open },
       ...(featureOn("vpn") ? [{ label: "Import a VPN profile", icon: Download, onSelect: () => void useVpnEditorState.importFile() }] : []),
@@ -134,6 +142,8 @@ function Home() {
   }
 
   onSettled(() => {
+    // Search and Recent list repositories too.
+    if (featureOn("git")) useGitState.ensureLoaded();
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   });

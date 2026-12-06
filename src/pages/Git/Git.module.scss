@@ -1,0 +1,1694 @@
+.Git {
+  --git-side-width: 320px;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background-color: var(--bg);
+}
+
+.Center {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.Spacer {
+  flex: 1;
+}
+
+.Hint {
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+}
+
+.TopBar {
+  display: flex;
+  align-items: center;
+  height: 52px;
+  padding: 0 10px 0 0;
+
+  // The pickers sit against each other, split by their borders. The rest keeps a gap.
+  > :not(.Picker) + :not(.Picker) {
+    margin-left: 6px;
+  }
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-sm);
+}
+
+.Picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  padding: 0 12px;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+
+  &.PickerOpen {
+    background-color: var(--surface-raised);
+  }
+}
+
+// As wide as the column under it, so its panel covers exactly that column.
+.RepoPicker {
+  flex-shrink: 0;
+  width: var(--git-side-width);
+}
+
+.BranchPicker {
+  min-width: 220px;
+  max-width: 340px;
+}
+
+// Two buttons in one: the action, and a menu with the others.
+.SyncButton {
+  position: relative;
+  gap: 0;
+  min-width: 200px;
+  max-width: 300px;
+  padding: 0;
+  cursor: default;
+
+  &:hover {
+    background: none;
+  }
+}
+
+.SyncMain,
+.SyncMenu {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+}
+
+.SyncMain {
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 8px 0 12px;
+}
+
+.SyncMenu {
+  flex-shrink: 0;
+  justify-content: center;
+  width: 28px;
+  color: var(--text-faint);
+
+  &:hover {
+    color: var(--text);
+  }
+
+  &:disabled {
+    opacity: .4;
+    cursor: default;
+    background: none;
+  }
+}
+
+.SyncProgress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background-color: var(--accent);
+  transition: width 0.2s ease-out;
+  pointer-events: none;
+}
+
+.CaptionFailed {
+  color: var(--danger);
+}
+
+.PickerIcon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.RefreshIcon {
+  display: inline-flex;
+
+  &.Spinning {
+    animation: refresh-spin 0.8s linear infinite;
+  }
+}
+
+@keyframes refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.PickerText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.PickerCaption {
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+}
+
+.PickerLabel {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.PickerChevron {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+.Count {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+// The branch's open change request, which shows it when clicked.
+.RequestCount {
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background-color: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+  cursor: pointer;
+
+  &:hover {
+    background-color: color-mix(in srgb, var(--success) 26%, transparent);
+  }
+}
+
+.Busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.RefreshError {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 360px;
+  color: var(--danger);
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
+.WatchLimited {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  white-space: nowrap;
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
+.StackHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.StackPath {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.SpeedupBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px 4px 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+  font-size: var(--font-sm);
+}
+
+.SpeedupIcon {
+  flex-shrink: 0;
+  color: var(--accent-strong);
+}
+
+.SpeedupText {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+
+.RefreshErrorText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Main {
+  display: grid;
+  flex: 1;
+  grid-template-columns: var(--git-side-width) minmax(0, 1fr);
+  min-height: 0;
+}
+
+// Flush with the window and each other, split by one line that the repository button's border continues.
+.Side,
+.DiffPane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--surface);
+}
+
+.Side {
+  border-right: 1px solid var(--border);
+}
+
+.Hidden {
+  display: none !important;
+}
+
+// The panel's own header, with one line under both tabs so it never runs into the row below.
+.ViewTabs {
+  display: grid;
+  flex-shrink: 0;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  height: 36px;
+  background-color: var(--bg);
+
+  // The last column is the narrow button for the views that don't get a tab.
+  &.WithMore {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 36px;
+  }
+}
+
+.MoreTab {
+  padding: 0;
+}
+
+.ViewTab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  & + & {
+    border-left: 1px solid var(--border);
+  }
+
+  &:hover {
+    color: var(--text);
+  }
+
+  &.Selected {
+    background-color: var(--surface);
+    color: var(--text-strong);
+  }
+}
+
+.ViewCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background-color: rgb(255 255 255 / 6%);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.SideView {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+// Under both views, so a branch change made from History can be taken back there too.
+.UndoBar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: stretch;
+  height: 34px;
+  border-top: 1px solid var(--border);
+  background-color: var(--bg);
+}
+
+.UndoMain {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 12px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover:not(:disabled) {
+    background-color: var(--surface-hover);
+    color: var(--text);
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.UndoText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.UndoKeys {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+}
+
+// Split from the Undo part by the same line as the panels, so it reads as a second control.
+.RedoButton {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  border-left: 1px solid var(--border);
+}
+
+.AuthorBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: hsl(var(--author-hue) 42% 40%);
+  color: hsl(var(--author-hue) 60% 94%);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  letter-spacing: .02em;
+  line-height: 1;
+  overflow: hidden;
+}
+
+.AuthorPicture {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.CommitRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  cursor: default;
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+
+  &.Selected {
+    background-color: var(--surface-active);
+  }
+
+  &.Dragged {
+    opacity: 0.5;
+  }
+
+  &.DropAbove {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+
+  &.DropBelow {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+
+  &.DropOnto {
+    background-color: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent-line);
+  }
+}
+
+// Follows the mouse while a commit is dragged in History.
+.DragChip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-tooltip);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+}
+
+.DragSubject {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.DragHint {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.CommitText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.CommitSubject,
+.CommitTitle {
+  overflow: hidden;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.CommitSubject {
+  font-size: var(--font-sm);
+}
+
+.CommitLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.TagChip {
+  display: inline-flex;
+  flex-shrink: 1;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 45%;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--warning) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 28%, transparent);
+  color: var(--warning);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  white-space: nowrap;
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
+.TagName {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+}
+
+.BranchChip {
+  display: inline-flex;
+  flex-shrink: 1;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 45%;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background-color: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--accent-strong);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  white-space: nowrap;
+
+  svg {
+    flex-shrink: 0;
+  }
+
+  // The checked out branch.
+  &.Head {
+    background-color: var(--accent);
+    box-shadow: none;
+    color: #fff;
+  }
+}
+
+// Reaches over the row's bottom border, so lines run on into the next row.
+.Graph {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-bottom: -1px;
+  overflow: hidden;
+
+  path {
+    fill: none;
+    stroke-width: 2;
+  }
+}
+
+.GraphNode,
+.GraphMerge {
+  stroke-width: 2;
+}
+
+.FilterToggle {
+  all: unset;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    background-color: var(--surface-active);
+    color: var(--text-strong);
+  }
+
+  &.Active {
+    color: var(--accent-strong);
+  }
+
+  // Side by side they read as one group, so the field's own gap is mostly taken back between them.
+  & + & {
+    margin-left: -5px;
+  }
+
+  &:last-child {
+    margin-right: 4px;
+  }
+}
+
+.FilterCount {
+  min-width: 14px;
+  height: 14px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background-color: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+// A strip of its own between the search and the list, split from both by the panel's lines.
+.FilterChips {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+}
+
+.FilterChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 3px 0 9px;
+  box-sizing: border-box;
+  border: 1px solid var(--accent-line);
+  border-radius: 11px;
+  background-color: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: var(--font-xs);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.FilterChipText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.FilterChipClear {
+  all: unset;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  opacity: 0.75;
+  cursor: pointer;
+  transition: var(--transition-colors), opacity var(--duration-fast) var(--ease);
+
+  &:hover {
+    background-color: color-mix(in srgb, var(--accent) 30%, transparent);
+    opacity: 1;
+  }
+}
+
+.ReflogHeader {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px 0 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ReflogBack {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--surface-active);
+    color: var(--text-strong);
+  }
+}
+
+.ReflogTitle {
+  color: var(--text-strong);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.ReflogHint {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ReflogAction {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-active);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  line-height: 16px;
+}
+
+.CompareFields {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 0;
+}
+
+.CompareField {
+  all: unset;
+  box-sizing: border-box;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background-color: var(--control);
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--font-sm);
+  transition: var(--transition-colors);
+
+  &::placeholder {
+    color: var(--text-faint);
+    font-family: inherit;
+  }
+
+  &:hover:not(:focus) {
+    border-color: var(--control-border-hover);
+    background-color: var(--control-hover);
+  }
+
+  &:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+  }
+}
+
+.CompareOptions {
+  flex-shrink: 0;
+  padding: 8px 12px;
+}
+
+.CompareRange {
+  all: unset;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--font-sm);
+  cursor: default;
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+
+  &.Selected {
+    background-color: var(--surface-active);
+  }
+}
+
+.CompareRangeText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.CompareHint {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+}
+
+.Blame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.BlameWhere {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+}
+
+.BlameList {
+  flex: 1;
+}
+
+.BlameRow {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--font-sm);
+  line-height: 20px;
+
+  &.BlameFirst {
+    box-shadow: inset 0 1px 0 var(--border);
+  }
+
+  &:hover .BlameGutter {
+    background-color: var(--surface-hover);
+  }
+}
+
+// A bar on the left whose strength says how recent the run's commit is.
+.BlameGutter {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  width: 280px;
+  padding: 0 10px 0 12px;
+  box-sizing: border-box;
+  border-right: 1px solid var(--border);
+  box-shadow: inset 3px 0 0 var(--blame-bar);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.BlameSubject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.BlameMeta {
+  flex-shrink: 0;
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.BlameNumber {
+  flex-shrink: 0;
+  padding-right: 10px;
+  color: var(--text-faint);
+  text-align: right;
+}
+
+.BlameText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  white-space: pre;
+  tab-size: 4;
+  text-overflow: clip;
+}
+
+.ReadingBar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+
+  // Right under the chips, whose line is already there.
+  .FilterChips + & {
+    border-top: none;
+  }
+}
+
+.ReadingText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.CommitMeta {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Commit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.CommitHeader {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 10px 8px 10px 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+
+  > .AuthorBadge,
+  > .StashIcon {
+    grid-row: 1 / 3;
+    grid-column: 1;
+  }
+
+  > .CommitTitle,
+  > .CommitMeta {
+    grid-column: 2;
+  }
+
+  > button {
+    grid-row: 1 / 3;
+    grid-column: 3;
+  }
+}
+
+.CommitTitle {
+  font-size: var(--font-md);
+  font-weight: 600;
+}
+
+.CommitId {
+  font-family: var(--font-mono);
+}
+
+.Signature {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  vertical-align: bottom;
+
+  &.Good {
+    color: var(--success);
+  }
+
+  &.Bad {
+    color: var(--danger);
+  }
+}
+
+.CommitMessage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.CommitMessageText {
+  width: 100%;
+  color: var(--text);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+
+  &.Collapsed {
+    max-height: calc(4 * 1.5em);
+    overflow: hidden;
+  }
+
+  &:not(.Collapsed) {
+    max-height: 40vh;
+    overflow-y: auto;
+  }
+}
+
+.CommitMessageToggle {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: var(--font-xs);
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.RenameNote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.CommitBody {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.CommitFiles {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+
+.CommitDiff {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.Changes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+// A strip as wide as the panel. The first section header's top border is the line under it.
+.Filter {
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 2px;
+  transition: var(--transition-colors);
+
+  &:focus-within {
+    background-color: var(--surface-hover);
+  }
+}
+
+.SubmoduleHeader {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.SubmoduleIcon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.SubmoduleSummary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.SubmoduleList {
+  overflow-y: auto;
+}
+
+.SubmoduleGroup {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-end;
+  height: 28px;
+  padding: 0 12px 5px;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.SubmoduleCommit {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  justify-content: center;
+  gap: 2px;
+  height: 44px;
+  padding: 0 12px;
+}
+
+.FileRow.SubmoduleRow {
+  flex-shrink: 0;
+  height: 28px;
+}
+
+.StashBar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 34px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.StashIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background-color: var(--surface-active);
+  color: var(--text-muted);
+}
+
+// The picked stash's actions, in the header next to its name.
+.StashActions {
+  display: flex;
+  grid-row: 1 / 3;
+  grid-column: 3;
+  align-items: center;
+  gap: 6px;
+}
+
+.SortToggle {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 5px;
+  height: 22px;
+  margin-right: 6px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    background-color: var(--surface-active);
+    color: var(--text-strong);
+  }
+}
+
+.Stale {
+  padding: 0 12px 6px;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+}
+
+.List {
+  flex: 1;
+}
+
+// The row above the list that checks every file. Lines up with the rows' own boxes.
+.AllRow {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+}
+
+.AllText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.SectionWorking {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.Placeholder {
+  height: 100%;
+}
+
+.FileRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 12px;
+  color: var(--text);
+  font-size: var(--font-sm);
+  cursor: default;
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+
+  &.Selected {
+    background-color: var(--surface-active);
+  }
+
+  // Deep levels step in less, and the indent never takes more than 40% of the row.
+  .Tree & {
+    gap: 6px;
+    padding-left: min(calc(8px + min(var(--depth, 0), 6) * 14px + max(var(--depth, 0) - 6, 0) * 5px), 40%);
+  }
+}
+
+// Folder rows of the tree. Files sit under the folder's box, a level in.
+.FolderRow .Path {
+  color: var(--text-strong);
+}
+
+.Twisty {
+  all: unset;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+  transition: var(--transition-colors);
+
+  > svg {
+    transition: transform 120ms ease;
+  }
+
+  &.Open > svg {
+    transform: rotate(90deg);
+  }
+
+  &:is(button):hover {
+    background-color: var(--surface-active);
+    color: var(--text-strong);
+  }
+}
+
+.FolderIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.FolderCount {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.PickedNote {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+}
+
+.ViewToggle {
+  justify-content: center;
+  width: 22px;
+  padding: 0;
+}
+
+.Check {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  background-color: var(--control);
+  color: var(--bg);
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    border-color: var(--control-border-hover);
+  }
+
+  &.Checked {
+    border-color: var(--accent);
+    background-color: var(--accent);
+  }
+
+  &:disabled {
+    opacity: .4;
+    cursor: default;
+  }
+}
+
+.Letter {
+  flex-shrink: 0;
+  width: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  text-align: center;
+
+  &.Added {
+    color: var(--success);
+  }
+
+  &.Modified {
+    color: var(--warning);
+  }
+
+  &.Deleted {
+    color: var(--danger);
+  }
+
+  &.Renamed {
+    color: var(--accent);
+  }
+
+  &.Conflict {
+    color: var(--danger);
+  }
+}
+
+.Path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Folder {
+  color: var(--text-faint);
+}
+
+.Name {
+  color: var(--text);
+}
+
+// The folders give way first, so the file's name always shows, cut only when it alone is wider than the row.
+.SplitPath {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+
+  > .Folder {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  > .Name {
+    flex: 0 0 auto;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  > .Original {
+    margin-left: 0.35em;
+  }
+}
+
+.Lines {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.LinesAdded {
+  color: var(--success);
+}
+
+.LinesRemoved {
+  color: var(--danger);
+}
+
+.CommitBox {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  background-color: var(--bg);
+}
+
+.Mentions {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% - 4px);
+  left: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+.Mention {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.MentionActive {
+  background-color: var(--surface-hover);
+}
+
+.MentionLabel {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+}
+
+.MentionDetail {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.BranchNote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warning);
+  font-size: var(--font-sm);
+}
+
+.Description {
+  min-height: 64px;
+  max-height: 200px;
+  padding: 7px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background-color: var(--control);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  resize: vertical;
+  outline: none;
+  transition: var(--transition-colors);
+
+  &:focus {
+    border-color: var(--accent-line);
+    box-shadow: var(--focus-ring);
+  }
+
+  &::placeholder {
+    color: var(--text-faint);
+  }
+}
+
+.AmendRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.Diff {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.DiffHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--font-sm);
+}
+
+.DiffPath {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.DiffBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.OperationBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 8px 4px 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+  font-size: var(--font-sm);
+}
+
+.OperationIcon {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--accent-strong);
+}
+
+.OperationText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.OperationTitle {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.OperationNext {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

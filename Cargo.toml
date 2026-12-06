@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "crates/vpn-proto", "crates/vpn-worker", "crates/sync-proto"]
+members = ["src-tauri", "crates/vpn-proto", "crates/vpn-worker", "crates/sync-proto", "crates/git-helper", "crates/git-engine"]
 # sqlx's SQLite driver and the app's rusqlite need different libsqlite3-sys versions
 exclude = ["server"]
 resolver = "3"

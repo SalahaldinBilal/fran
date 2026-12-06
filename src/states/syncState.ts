@@ -14,7 +14,17 @@ import usePromptState from "./promptState";
 import useToastState from "./toastState";
 
 // The item kinds Rust uses in item keys, like `connection:<id>`.
-export type SyncItemKind = "connection" | "sshHost" | "identity" | "key" | "proxy" | "forward" | "vpn" | "savedQuery" | "snippet" | "secret";
+export type SyncItemKind = "connection" | "sshHost" | "identity" | "key" | "proxy" | "forward" | "vpn" | "savedQuery" | "snippet" | "secret" | "repository" | "forgeAccount" | "gitProfile";
+
+// Loaded when it's needed, since the git state pulls in most of the app. Open repositories pick up a profile that
+// came with them.
+function reloadRepositories() {
+  return Promise.all([import("./gitState").then(module => module.default.loadRepositories()), safeInvoke("git_apply_authors").catch(() => undefined)]);
+}
+
+function reloadAccounts() {
+  return Promise.all([import("./forgeState").then(module => module.default.load()), safeInvoke("git_apply_authors").catch(() => undefined)]);
+}
 
 export type OverallSync = "off" | SyncPhase;
 
@@ -46,9 +56,13 @@ const RELOADS: Record<string, () => unknown> = {
   savedQuery: () => useSavedQueriesState.load(),
   snippet: () => useSnippetsState.load(),
   secret: () => useSecretsState.load(),
-  vault: () => useSecretsState.load(),
+  vault: () => Promise.all([useSecretsState.load(), import("./forgeState").then(module => module.default.load())]),
   setting: () => useSettingsState.load(),
-  order: () => Promise.all([useConnectionsState.load(), useSshState.load(), useVpnState.load()]),
+  pref: () => useSettingsState.load(),
+  repository: reloadRepositories,
+  forgeAccount: reloadAccounts,
+  gitProfile: reloadAccounts,
+  order: () => Promise.all([useConnectionsState.load(), useSshState.load(), useVpnState.load(), reloadRepositories()]),
 };
 
 export function itemKey(kind: SyncItemKind, id: string): string {

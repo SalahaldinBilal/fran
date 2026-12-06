@@ -3,7 +3,10 @@ pub mod connections;
 pub mod daylog;
 pub mod db;
 pub mod error;
+pub mod forge;
 pub mod forward;
+pub mod git;
+pub mod git_store;
 pub mod json_store;
 pub mod kube;
 pub mod legacy;
@@ -28,6 +31,7 @@ use tauri::{AppHandle, Manager, RunEvent, webview::PageLoadEvent};
 use agent::{AgentHost, CloseReason};
 use connections::ConnectionStore;
 use db::sessions::SessionManager;
+use git::manager::GitManager;
 use saved_queries::SavedQueryStore;
 use settings::SettingsStore;
 use snippets::SnippetStore;
@@ -46,6 +50,9 @@ use vpn_store::VpnStore;
 
 /// A page that loads has no tabs, so whatever the page before it left open is closed. Forwards aren't tabs and stay.
 fn close_tab_connections(app: &AppHandle) {
+    if let Some(git) = app.try_state::<Arc<GitManager>>() {
+        git.close_all();
+    }
     if let Some(files) = app.try_state::<Arc<SftpManager>>() {
         files.close_all();
     }
@@ -92,7 +99,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
 
-            let vault = Arc::new(Vault::new(data_dir.join("secrets.vault")));
+            let vault = Arc::new(Vault::new(data_dir.join("secrets.vault"), &app.config().identifier));
             let store = Arc::new(ConnectionStore::load(data_dir.join("connections.json")).watched());
             let known_hosts = Arc::new(KnownHosts::load(data_dir.join("known_hosts.json")).watched());
             let ssh_store = Arc::new(SshStore::load(data_dir.join("ssh.json")).watched());
@@ -101,7 +108,11 @@ pub fn run() {
             let saved_queries = Arc::new(SavedQueryStore::load(data_dir.join("saved_queries.json")).watched());
             let settings_store = Arc::new(SettingsStore::load(data_dir.join("settings.json")).watched());
             let snippets = Arc::new(SnippetStore::load(data_dir.join("snippets.json")).watched());
+            let repositories = Arc::new(git_store::RepositoryStore::load(data_dir.join("repositories.json")).watched());
+            let git_local = Arc::new(git_store::GitLocalStore::load(data_dir.join("git_local.json")));
+            let accounts = Arc::new(forge::accounts::AccountStore::load(data_dir.join("git_accounts.json")).watched());
             secrets::install(secrets_store.clone());
+            forge::accounts::install(accounts.clone());
             let sync_engine = sync::engine::Engine::new(
                 sync::items::Stores {
                     connections: store.clone(),
@@ -112,6 +123,9 @@ pub fn run() {
                     snippets: snippets.clone(),
                     known_hosts: known_hosts.clone(),
                     settings: settings_store.clone(),
+                    repositories: repositories.clone(),
+                    git_local: git_local.clone(),
+                    accounts: accounts.clone(),
                     vault: vault.clone(),
                 },
                 Arc::new(sync::state::SyncStore::load(data_dir.join("sync.json"))),
@@ -132,10 +146,11 @@ pub fn run() {
                 ssh_store.clone(),
             ));
 
-            app.manage(vault);
+            let git_transport = Arc::new(git::transport::Transport::new(ssh_store.clone(), vault.clone(), known_hosts.clone()));
+            app.manage(vault.clone());
             app.manage(store);
             app.manage(known_hosts);
-            app.manage(ssh_store);
+            app.manage(ssh_store.clone());
             app.manage(vpn_store);
             app.manage(vpn_manager);
             app.manage(Arc::new(vault::reveal::RevealSession::default()));
@@ -148,6 +163,15 @@ pub fn run() {
             app.manage(RuleForwards::default());
             app.manage(Arc::new(TerminalManager::default()));
             app.manage(Arc::new(SftpManager::default()));
+            let git_helper = Arc::new(git::SharedHelper::default());
+            let authors = git::manager::AuthorSources { accounts: accounts.clone(), repositories: repositories.clone(), helper: git_helper.clone(), transport: git_transport.clone() };
+            let ssh_hosts = Arc::new(git::ssh_host::SshHosts::new(git_transport.clone(), git_helper.clone(), ssh_store.clone()));
+            app.manage(Arc::new(GitManager::new(data_dir.clone()).with_authors(authors).with_ssh_hosts(ssh_hosts)));
+            let logins = git::remote::LoginSources { accounts: accounts.clone(), vault: vault.clone(), repositories: repositories.clone(), transport: git_transport };
+            app.manage(git::remote::Asks::with_logins(git_helper, logins));
+            app.manage(Arc::new(forge::commands::Forges::new(data_dir.join("git_cache"))?));            app.manage(repositories);
+            app.manage(git_local);
+            app.manage(accounts);
             app.manage(Arc::new(TerminalLogs::new(data_dir.join("terminal_logs"))));
             app.manage(agent.clone());
             app.manage(tray::TrayState::default());
@@ -331,6 +355,214 @@ pub fn run() {
             vpn::commands::remove_vpn_service,
             vpn::commands::openvpn_install_help,
             vpn::commands::install_openvpn,
+            git_store::git_program,
+            git_store::git_list_repositories,
+            git_store::git_add_repository,
+            git_store::git_create_repository,
+            git_store::git_rename_repository,
+            git_store::git_set_auto_fetch,
+            git_store::git_remove_repository,
+            git_store::git_locate_repository,
+            git_store::git_set_repository_group,
+            forge::commands::forge_accounts,
+            forge::commands::forge_add_token,
+            forge::commands::forge_device_start,
+            forge::commands::forge_device_finish,
+            forge::commands::forge_device_cancel,
+            forge::commands::forge_remove_account,
+            forge::commands::forge_repositories,
+            forge::commands::forge_add_signing_key,
+            forge::commands::forge_owners,
+            forge::commands::forge_info,
+            forge::commands::forge_issues,
+            forge::commands::forge_people,
+            forge::commands::forge_branch_access,
+            forge::commands::forge_avatar,
+            forge::commands::forge_fork,
+            forge::change_commands::forge_changes_info,            forge::change_commands::forge_change_requests,
+            forge::change_commands::forge_change_request_for_branch,
+            forge::change_commands::forge_change_request,
+            forge::change_commands::forge_review_threads,
+            forge::change_commands::forge_checks,
+            forge::change_commands::forge_check_log,
+            forge::change_commands::forge_rerun,
+            forge::change_commands::forge_create_change_request,
+            forge::change_commands::forge_edit_change_request,
+            forge::change_commands::forge_set_draft,
+            forge::change_commands::forge_merge,
+            forge::change_commands::forge_set_auto_merge,
+            forge::change_commands::forge_update_branch,
+            forge::change_commands::forge_labels,
+            forge::change_commands::forge_set_labels,
+            forge::change_commands::forge_request_reviewers,
+            forge::change_commands::forge_comment,
+            forge::change_commands::forge_reply,
+            forge::change_commands::forge_edit_comment,
+            forge::change_commands::forge_delete_comment,
+            forge::change_commands::forge_resolve_thread,
+            forge::change_commands::forge_submit_review,
+            forge::change_commands::forge_review_draft,
+            forge::change_commands::forge_save_review_draft,
+            forge::change_commands::forge_picture,
+            forge::change_commands::forge_notifications,
+            forge::change_commands::forge_change_template,
+            git::change_requests::git_change_request_files,
+            git::change_requests::git_prepare_change_request,
+            git::change_requests::git_lines_at,
+            git::change_requests::git_apply_suggestion,
+            forge::commands::forge_save_profile,
+            forge::commands::forge_delete_profile,
+            forge::commands::git_set_repository_account,
+            forge::commands::git_set_repository_profile,
+            forge::commands::git_set_repository_connect_through,
+            forge::commands::git_apply_authors,
+            git_store::scan::git_find_repositories,
+            git_store::scan::git_add_repositories,
+            git::settings::git_repository_settings,
+            git::settings::git_add_remote,
+            git::settings::git_rename_remote,
+            git::settings::git_set_remote_url,
+            git::settings::git_remove_remote,
+            git::settings::git_set_author,
+            git::settings::git_save_ignore,
+            git::settings::git_reveal_folder,
+            git::terminals::git_terminals,
+            git::terminals::git_set_terminal,
+            git::terminals::git_set_repository_terminal,
+            git::terminals::git_save_custom_terminal,
+            git::terminals::git_remove_custom_terminal,
+            git::terminals::git_open_terminal,
+            git::commands::git_open,
+            git::commands::git_close,
+            git::commands::git_speedups,
+            git::commands::git_status_paths,
+            git::commands::git_turn_on_speedups,
+            git::commands::git_decline_speedups,
+            git::commands::git_set_closed_folders,
+            git::commands::git_refresh,
+            git::commands::git_status_rows,
+            git::commands::git_picked_rows,
+            git::editors::git_editors,
+            git::editors::git_set_editor,
+            git::editors::git_set_repository_editor,
+            git::editors::git_save_custom_editor,
+            git::editors::git_remove_custom_editor,
+            git::editors::git_open_in_editor,
+            git::editors::git_open_repository_in_editor,
+            git::commands::git_status_counts,
+            git::commands::git_status_totals,
+            git::commands::git_diff_prepare,
+            git::commands::git_stage,
+            git::commands::git_unstage,
+            git::commands::git_set_included,
+            git::commands::git_set_all_included,            git::commands::git_set_lines,
+            git::commands::git_apply_lines,
+            git::commands::git_discard,
+            git::commands::git_discarded_list,
+            git::commands::git_restore_discarded,
+            git::commands::git_ignore,
+            git::commands::git_commit,
+            git::commands::git_last_message,
+            git::commands::git_branches,
+            git::commands::git_switch_branch,
+            git::commands::git_create_branch,
+            git::commands::git_checkout_commit,
+            git::commands::git_lock_info,
+            git::commands::git_remove_lock,
+            git::commands::git_untrusted_folder,
+            git::commands::git_trust_folder,
+            git::files::git_reveal_path,
+            git::files::git_open_path,
+            git::network::git_network_metered,
+            git::commands::git_rename_branch,
+            git::commands::git_delete_branch,
+            git::commands::git_tags,
+            git::commands::git_create_tag,
+            git::commands::git_delete_tag,
+            git::commands::git_keep_tag_local,
+            git::remote::git_push_tags,
+            git::stashes::git_stashes,
+            git::stashes::git_stash,
+            git::stashes::git_stash_files,
+            git::stashes::git_stash_check,
+            git::stashes::git_apply_stash,
+            git::stashes::git_apply_stash_files,
+            git::stashes::git_drop_stash,
+            git::stashes::git_rename_stash,
+            git::stashes::git_stash_branch,
+            git::stashes::git_stash_patch,
+            git::operations::git_merge_preview,
+            git::operations::git_merge,
+            git::operations::git_rebase,
+            git::operations::git_cherry_pick,
+            git::operations::git_revert,
+            git::operations::git_reset_to,
+            git::operations::git_continue,
+            git::operations::git_skip,
+            git::operations::git_abort,
+            git::operations::git_conflict,
+            git::operations::git_resolve_blocks,
+            git::operations::git_take_side,
+            git::operations::git_rebase_plan,
+            git::operations::git_run_rebase_plan,
+            git::children::git_repository_children,
+            git::children::git_repositories_with_children,
+            git::children::git_repository_changes,
+            git::children::git_worktrees,
+            git::children::git_add_worktree,
+            git::children::git_worktree_from_stash,
+            git::children::git_remove_worktree,
+            git::children::git_lock_worktree,
+            git::children::git_unlock_worktree,
+            git::children::git_move_worktree,
+            git::children::git_prune_worktrees,
+            git::children::git_submodules,
+            git::children::git_submodule_changes,
+            git::children::git_remove_submodule,
+            git::children::git_set_submodule_url,
+            git::children::git_set_submodule_branch,
+            git::children::git_sync_submodules,
+            git::children::git_unpushed_submodules,
+            git::remote::git_update_submodules,
+            git::remote::git_add_submodule,
+            git::undo::git_undo,
+            git::undo::git_undo_warning,
+            git::remote::git_remotes,
+            git::remote::git_refresh_remote_tags,
+            git::remote::git_fetch,
+            git::remote::git_pull,
+            git::remote::git_push,
+            git::remote::git_answer,
+            git::remote::git_cancel,
+            git::remote::git_clone,
+            git::remote::git_publish,
+            git::remote::git_clone_start,
+            git::commands::git_history_rows,
+            git::commands::git_history_stop,
+            git::commands::git_reflog,
+            git::commands::git_compare,
+            git::blame::git_blame,
+            git::blame::git_blame_close,
+            git::commands::git_history_search,
+            git::commands::git_commit_files,
+            git::commands::git_commit_body,
+            git::commands::git_commit_signature,
+            git::ssh_host::git_connect_ssh_host,
+            git::ssh_host::git_release_ssh_host,
+            git::commands::git_commit_diff_open,
+            git::commands::git_diff_open,
+            git::commands::git_diff_rows,
+            git::commands::git_diff_set_options,
+            git::commands::git_diff_reveal,
+            git::commands::git_diff_next_change,
+            git::commands::git_diff_line_tops,
+            git::commands::git_diff_fold,
+            git::commands::git_diff_copy,
+            git::commands::git_diff_picks,
+            git::commands::git_diff_change_picks,
+            git::commands::git_diff_lines,
+            git::commands::git_diff_close,
+            git::commands::git_diff_image,
             snippets::list_snippets,
             snippets::save_snippet,
             snippets::delete_snippet,
@@ -398,6 +630,7 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
+            app_handle.state::<Arc<GitManager>>().close_all();
             app_handle.state::<Arc<SftpManager>>().close_all();
             app_handle.state::<Arc<TerminalManager>>().close_all();
             app_handle.state::<RuleForwards>().stop_all();

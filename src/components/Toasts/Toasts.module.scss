@@ -43,6 +43,24 @@
     word-break: break-word;
   }
 
+  .Action {
+    all: unset;
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    color: var(--accent);
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition-colors);
+
+    &:hover {
+      background-color: var(--surface-active);
+    }
+  }
+
   .Close {
     all: unset;
     display: flex;

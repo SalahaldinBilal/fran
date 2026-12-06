@@ -48,6 +48,8 @@ body {
   --warning: #e0a94e;
   --danger: #ec6a64;
   --danger-soft: rgb(236 106 100 / 14%);
+  // A change request that was merged.
+  --merged: #a184f2;
 
   --value-null: #5c626d;
   --value-number: #79b4f2;
@@ -58,6 +60,33 @@ body {
   --value-new: rgb(79 191 134 / 10%);
   --value-deleted: rgb(236 106 100 / 12%);
   --value-match: rgb(224 169 78 / 34%);
+
+  --diff-added: #0c361a;
+  --diff-added-gutter: #114a23;
+  --diff-added-mark: #1a6630;
+  --diff-removed: #431012;
+  --diff-removed-gutter: #591518;
+  --diff-removed-mark: #7a1d22;
+  // Lines moved from one place to another, on both sides.
+  --diff-moved: #2e2456;
+  --diff-moved-gutter: #3d3075;
+  --diff-moved-edge: rgb(150 120 240 / 85%);
+
+  // VS Code's Dark+ colors, for every place that colors code.
+  --syntax-text: #d4d4d4;
+  --syntax-keyword: #569cd6;
+  --syntax-control: #c586c0;
+  --syntax-string: #ce9178;
+  --syntax-escape: #d7ba7d;
+  --syntax-regexp: #d16969;
+  --syntax-number: #b5cea8;
+  --syntax-comment: #6a9955;
+  --syntax-function: #dcdcaa;
+  --syntax-type: #4ec9b0;
+  --syntax-variable: #9cdcfe;
+  --syntax-constant: #4fc1ff;
+  --syntax-tag: #569cd6;
+  --syntax-link: #3794ff;
 
   --term-bg: #0b0c0e;
   --term-fg: #d6d9df;

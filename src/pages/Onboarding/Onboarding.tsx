@@ -1,7 +1,13 @@
 import styles from "./Onboarding.module.scss";
 import { For, Match, Show, Switch, createMemo, createSignal, createStore, onSettled, untrack } from "solid-js";
 import { fieldSetter, immediateWrite } from "@core/helpers/immediateWrite";
-import { ArrowLeft, ArrowRight, Check, CircleAlert, Cloud, CloudCheck, Database, FileX, LucideIcon, Shield, ShieldCheck, SquareTerminal } from "@core/icons";
+import {
+  ArrowLeft, ArrowRight, Check, CircleAlert, Cloud, CloudCheck, Database, FileX, FolderSearch, GitBranch, LucideIcon, Shield, ShieldCheck, SquareTerminal, User,
+} from "@core/icons";
+import useForgeState, { GITHUB_HOST } from "@core/states/forgeState";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import useGitState from "@core/states/gitState";
+import { safeInvoke } from "@core/helpers/safeInvoke";
 import useSettingsState, { Features } from "@core/states/settingsState";
 import useToastState from "@core/states/toastState";
 import { createSshImport } from "@core/helpers/sshImport";
@@ -18,7 +24,9 @@ import Button from "@core/components/Button/Button";
 import Spinner from "@core/components/Spinner/Spinner";
 import VpnSystemSetup from "@core/components/VpnSystemSetup/VpnSystemSetup";
 
-type Step = "pick" | "vpn" | "import" | "sync" | "secrets";
+type Step = "pick" | "vpn" | "import" | "git" | "sync" | "secrets";
+
+type GitFound = { version: string | null, problem: string | null };
 
 type Choice = {
   feature: keyof Features,
@@ -50,6 +58,13 @@ const CHOICES: Choice[] = [
     text: "OpenVPN and WireGuard, only for the connections that need it.",
     points: ["Import .ovpn and WireGuard .conf files", "Several VPNs at once", "No admin rights needed"],
   },
+  {
+    feature: "git",
+    icon: GitBranch,
+    title: "Git client",
+    text: "Your repositories, with any remote.",
+    points: ["Commit whole files or single lines", "Fast diffs, even for huge files", "Discarded work kept for 30 days"],
+  },
 ];
 
 const KEY_STORE = IS_WINDOWS ? "Windows Credential Manager" : IS_MAC ? "the macOS Keychain" : "your system's keyring";
@@ -60,7 +75,7 @@ function Onboarding() {
 
   function startingPicks(): Features {
     const returning = onboarding.replaying() || useConnectionsState.connections.length > 0;
-    return returning ? { ...useSettingsState.settings.features } : { database: false, ssh: false, vpn: false };
+    return returning ? { ...useSettingsState.settings.features } : { database: false, ssh: false, vpn: false, git: false };
   }
 
   // Read once, so a sync landing mid-setup can't overwrite what the user has picked.
@@ -75,12 +90,13 @@ function Onboarding() {
     "pick",
     ...(picks.vpn ? ["vpn" as const] : []),
     ...(picks.ssh ? ["import" as const] : []),
+    ...(picks.git ? ["git" as const] : []),
     "sync",
     "secrets",
   ]);
   const stepIndex = createMemo(() => steps().indexOf(step()));
   const importLabel = createMemo(() => `Import ${plural(importer.picked().size, "host")}`);
-  const picked = createMemo(() => picks.database || picks.ssh || picks.vpn);
+  const picked = createMemo(() => picks.database || picks.ssh || picks.vpn || picks.git);
   const leftOut = createMemo(() => {
     const names = CHOICES.filter(choice => !picks[choice.feature]).map(choice => choice.title);
     if (names.length === 0) return null;
@@ -91,9 +107,29 @@ function Onboarding() {
 
   onSettled(() => useModalState.track());
 
+  const [gitFound, setGitFound] = createSignal<GitFound | null>(null);
+  const repositoryCount = createMemo(() => useGitState.repositories().filter(repository => repository.path).length);
+  const githubAccount = createMemo(() => useForgeState.accounts().find(account => account.host === GITHUB_HOST && !useForgeState.signedOut(account.id))?.login ?? null);
+
+  function lookForGit() {
+    useGitState.ensureLoaded();
+    if (gitFound()) return;
+    void safeInvoke("git_program").then(setGitFound).catch(error => setGitFound({ version: null, problem: errorMessage(error) }));
+  }
+
+  async function findRepositories() {
+    try {
+      const picked = await openDialog({ directory: true, multiple: false, title: "A folder with your repositories" });
+      if (typeof picked === "string") await useGitState.findRepositories(null, picked, true);
+    } catch (error) {
+      useToastState.pushError(error);
+    }
+  }
+
   function next() {
     const following = steps()[stepIndex() + 1];
     if (following === "import") void importer.load();
+    if (following === "git") lookForGit();
     if (following) setStep(following);
   }
 
@@ -260,11 +296,79 @@ function Onboarding() {
             </div>
           </Match>
 
+          <Match when={step() === "git"}>
+            <div>
+              <h1 class={styles.Title}>Your repositories</h1>
+              <p class={styles.Lead}>
+                Fran runs the git installed on this computer, so hooks, filters and your git config work like in a terminal. Point it at
+                the folder you keep your code in and it finds the repositories there.
+              </p>
+            </div>
+
+            <Switch>
+              <Match when={gitFound() === null}>
+                <div class={styles.Note}>
+                  <Spinner size={14} />
+                  <span>Looking for git</span>
+                </div>
+              </Match>
+              <Match when={gitFound()?.version}>
+                {version => (
+                  <div class={`${styles.Note} ${styles.Ok}`}>
+                    <GitBranch size={15} />
+                    <span>Git {version()} is ready.</span>
+                  </div>
+                )}
+              </Match>
+              <Match when={true}>
+                <div class={`${styles.Note} ${styles.Problem}`}>
+                  <CircleAlert size={15} />
+                  <span>{gitFound()?.problem} Install git 2.41 or newer and the Git tab picks it up.</span>
+                </div>
+              </Match>
+            </Switch>
+
+            <div class={styles.Note}>
+              <FolderSearch size={15} />
+              <span class={styles.NoteText}>
+                {repositoryCount() > 0 ? `${plural(repositoryCount(), "repository", "repositories")} added.` : "No repositories added yet."}
+              </span>
+              <Button variant="subtle" size="sm" disabled={!gitFound()?.version} onClick={() => void findRepositories()}>Find repositories</Button>
+            </div>
+
+            <div class={styles.Note}>
+              <User size={15} />
+              <span class={styles.NoteText}>
+                {githubAccount() ? `Signed in to GitHub as ${githubAccount()}.` : "Sign in to GitHub to push without passwords and clone from a list."}
+              </span>
+              <Show when={!githubAccount()}>
+                <Button variant="subtle" size="sm" onClick={() => void useForgeState.signIn()}>Sign in to GitHub</Button>
+              </Show>
+            </div>
+
+            <p class={styles.Hint}>With sync on, the repositories from your other computers show up too, ready to clone.</p>
+
+            <div class={styles.Footer}>
+              <Button variant="ghost" onClick={back}>
+                <ArrowLeft size={14} />
+                Back
+              </Button>
+              <div class={styles.Spacer} />
+              <Show when={repositoryCount() === 0}>
+                <Button variant="ghost" onClick={next}>Skip</Button>
+              </Show>
+              <Button variant="primary" onClick={next}>
+                Continue
+                <ArrowRight size={14} />
+              </Button>
+            </div>
+          </Match>
+
           <Match when={step() === "sync"}>
             <div>
               <h1 class={styles.Title}>The same setup on every computer</h1>
               <p class={styles.Lead}>
-                Sync keeps your connections, SSH hosts, VPNs, snippets and settings in a cloud you choose, and brings them to your other
+                Sync keeps your connections, SSH hosts, VPNs, repositories, snippets and settings in a cloud you choose, and brings them to your other
                 computers. Everything is encrypted here first, so the server can't read it. Passwords and keys only sync if you turn them on.
               </p>
             </div>

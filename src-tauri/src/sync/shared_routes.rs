@@ -1,4 +1,8 @@
-//! The category defaults as one synced item, with clouds named by identity. The settings route stays per computer.
+//! The category defaults as synced items, with clouds named by identity. The settings route stays per computer.
+//! Categories added after 0.4.1 go in `routes:git`, since 0.4.1 drops names it doesn't know from `routes:categories`
+//! and the next change there would stop them syncing everywhere.
+
+use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
@@ -6,22 +10,39 @@ use super::items::Item;
 use super::state::{Category, SyncFile, Target};
 
 pub const KEY: &str = "routes:categories";
+pub const GIT_KEY: &str = "routes:git";
 
 pub fn is_routes(key: &str) -> bool {
-    key == KEY
+    key == KEY || key == GIT_KEY
 }
 
-fn shared(category: Category) -> bool {
-    category != Category::Settings
+fn in_git_item(category: Category) -> bool {
+    matches!(category, Category::Repositories | Category::GitAccounts)
+}
+
+fn shared_in(key: &str, category: Category) -> bool {
+    category != Category::Settings && (key == GIT_KEY) == in_git_item(category)
 }
 
 fn name(category: Category) -> Option<String> {
     serde_json::to_value(category).ok()?.as_str().map(str::to_string)
 }
 
-pub fn item(file: &SyncFile) -> Item {
-    let mut content: Map<String, Value> = file.unknown_routes.clone().into_iter().collect();
-    for category in Category::ALL.into_iter().filter(|category| shared(*category)) {
+fn unknown(file: &SyncFile, key: &str) -> BTreeMap<String, Value> {
+    if key == GIT_KEY { file.unknown_git_routes.clone() } else { file.unknown_routes.clone() }
+}
+
+fn set_unknown(file: &mut SyncFile, key: &str, names: BTreeMap<String, Value>) {
+    if key == GIT_KEY {
+        file.unknown_git_routes = names;
+    } else {
+        file.unknown_routes = names;
+    }
+}
+
+fn routes_item(file: &SyncFile, key: &str, label: &str) -> Item {
+    let mut content: Map<String, Value> = unknown(file, key).into_iter().collect();
+    for category in Category::ALL.into_iter().filter(|category| shared_in(key, *category)) {
         let value = match file.routes.categories.get(&category) {
             Some(Target::Cloud(id)) => file.cloud(id).map(|cloud| json!({ "cloud": cloud.identity })),
             Some(Target::WithItem) => Some(json!("withItem")),
@@ -33,19 +54,23 @@ pub fn item(file: &SyncFile) -> Item {
         }
     }
     Item {
-        key: KEY.to_string(),
+        key: key.to_string(),
         category: Category::Settings,
         group: None,
         owner: None,
         pinned: None,
-        label: "Where things sync".to_string(),
+        label: label.to_string(),
         content: Value::Object(content),
     }
 }
 
-/// Takes the defaults from another computer. A category it doesn't name stops syncing here too.
-pub fn apply(file: &mut SyncFile, content: &Value) {
-    for category in Category::ALL.into_iter().filter(|category| shared(*category)) {
+pub fn items(file: &SyncFile) -> [Item; 2] {
+    [routes_item(file, KEY, "Where things sync"), routes_item(file, GIT_KEY, "Where git things sync")]
+}
+
+/// Takes the defaults from another computer. A category the item holds and doesn't name stops syncing here too.
+pub fn apply(file: &mut SyncFile, key: &str, content: &Value) {
+    for category in Category::ALL.into_iter().filter(|category| shared_in(key, *category)) {
         file.routes.categories.remove(&category);
         file.waiting_routes.remove(&category);
         if let Some(value) = name(category).and_then(|name| content.get(&name)) {
@@ -53,7 +78,8 @@ pub fn apply(file: &mut SyncFile, content: &Value) {
         }
     }
     let names = content.as_object().into_iter().flatten();
-    file.unknown_routes = names.filter(|(name, _)| named(name).is_none()).map(|(name, value)| (name.clone(), value.clone())).collect();
+    let unknown = names.filter(|(name, _)| named(name).is_none()).map(|(name, value)| (name.clone(), value.clone())).collect();
+    set_unknown(file, key, unknown);
 }
 
 fn named(name: &str) -> Option<Category> {
@@ -82,14 +108,18 @@ fn set(file: &mut SyncFile, category: Category, value: &Value) {
 
 /// After an update: defaults that waited for a version that knows their category.
 pub fn learn(file: &mut SyncFile) {
-    for (name, value) in std::mem::take(&mut file.unknown_routes) {
-        match named(&name) {
-            Some(category) if shared(category) => set(file, category, &value),
-            Some(_) => {}
-            None => {
-                file.unknown_routes.insert(name, value);
+    for key in [KEY, GIT_KEY] {
+        let mut kept = BTreeMap::new();
+        for (name, value) in unknown(file, key) {
+            match named(&name) {
+                Some(category) if shared_in(key, category) => set(file, category, &value),
+                Some(_) => {}
+                None => {
+                    kept.insert(name, value);
+                }
             }
         }
+        set_unknown(file, key, kept);
     }
 }
 
@@ -114,7 +144,7 @@ pub fn keep_waiting(file: &mut SyncFile, cloud_id: &str) {
         return;
     };
     let target = Target::Cloud(cloud_id.to_string());
-    for (category, _) in file.routes.categories.iter().filter(|(category, route)| **route == target && shared(**category)) {
+    for (category, _) in file.routes.categories.iter().filter(|(category, route)| **route == target && **category != Category::Settings) {
         file.waiting_routes.insert(*category, identity.clone());
     }
 }

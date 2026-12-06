@@ -1,6 +1,6 @@
 # Fran
 
-A desktop app for databases, SSH and VPNs: MySQL, MariaDB, PostgreSQL, SQLite and Cloudflare D1, SSH terminals and file transfers, and OpenVPN and WireGuard. Built with [Tauri 2](https://tauri.app/) and [SolidJS](https://www.solidjs.com/).
+A desktop app for databases, SSH, VPNs and git: MySQL, MariaDB, PostgreSQL, SQLite and Cloudflare D1, SSH terminals and file transfers, OpenVPN and WireGuard, and a git client with GitHub pull requests. Built with [Tauri 2](https://tauri.app/) and [SolidJS](https://www.solidjs.com/).
 
 ## Download
 
@@ -88,12 +88,20 @@ nix.settings = {
 - Connections and SSH hosts that use a VPN get their own tunnel inside Fran, with no admin rights, and nothing else on the computer uses it
 - A VPN can also be turned on for the whole computer through Fran's VPN service, set up once with admin rights
 
+**Git**
+- Repositories in tabs: pick the files or lines that go into a commit, then fetch, pull and push
+- Branches, tags, stashes, worktrees and submodules, history with a commit graph, blame and compare
+- Merge, rebase and cherry-pick, conflicts solved in the diff, and Undo for most changes
+- Sign in to GitHub to clone, publish, fork and review pull requests
+- Remotes on your saved SSH hosts and VPNs connect through them, and repositories in WSL or on an SSH host work like local ones
+- Needs git 2.41 or newer installed
+
 **Secrets**
 - Named values any field can use, like a host, a user or a password, so one change updates every connection that uses it
 - Values can live in Doppler, and a password rotated there is picked up on the next connect
 
 **Sync**
-- Keeps connections, SSH hosts, VPNs, snippets, saved queries, secrets and settings the same on every computer
+- Keeps connections, SSH hosts, VPNs, repositories, GitHub accounts, snippets, saved queries, secrets and settings the same on every computer
 - End-to-end encrypted, so the server only stores data it can't read. Passwords and keys only sync if you turn them on
 - One cloud or several, like a personal one and a work one, with a choice per kind of item, per group or per item
 - The sync server can be self-hosted with Docker or on NixOS, see [server/README.md](server/README.md)
@@ -106,7 +114,7 @@ Everything is stored in the app data folder:
 - macOS: `~/Library/Application Support/com.fran.app`
 - Linux: `~/.local/share/com.fran.app`
 
-Connection profiles, SSH hosts, VPN profiles, saved queries, secret names, sync state, open tabs and settings are JSON files there. Passwords, keys and secret values only go in `secrets.vault`, which can't be read without the key in the OS keychain.
+Connection profiles, SSH hosts, VPN profiles, repositories, GitHub accounts, saved queries, secret names, sync state, open tabs and settings are JSON files there. Passwords, keys, GitHub tokens and secret values only go in `secrets.vault`, which can't be read without the key in the OS keychain.
 
 Fran used to be called Fran DB, which kept its data in `com.frandb.app`. On its first start Fran copies that folder and the vault key, and leaves Fran DB's own copy alone.
 
@@ -133,6 +141,8 @@ cargo test --features e2e --test e2e    # end-to-end tests against real database
 ```
 
 The end-to-end tests start MySQL and PostgreSQL in Docker, run every test against each, and remove the containers afterwards. Add a filter to run part of them, like `-- postgres_17`.
+
+The git client's engine has its own tests, which run real git in temporary folders: `cargo test -p git-engine`, with git 2.41 or newer installed.
 
 The sync server isn't part of the Cargo workspace, so its tests run from `server/` with `cargo test`. Build it there first and the app's sync tests use it too. Without it they print "skipped".
 

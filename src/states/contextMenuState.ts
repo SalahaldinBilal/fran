@@ -7,12 +7,17 @@ export type MenuAction = {
   icon?: LucideIcon,
   hint?: string,
   danger?: boolean,
-  disabled?: boolean,
+  // A function keeps it current while the menu is open.
+  disabled?: boolean | (() => boolean),
   onSelect?: (event: MouseEvent) => void,
   children?: MenuItem[],
 };
 
 export type MenuItem = MenuAction | { separator: true };
+
+export function isDisabled(item: MenuAction): boolean {
+  return typeof item.disabled === "function" ? item.disabled() : item.disabled ?? false;
+}
 
 type OpenMenu = { position: Position, items: MenuItem[] };
 

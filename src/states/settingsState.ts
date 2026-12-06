@@ -2,9 +2,9 @@ import { createRoot, createSignal, createStore, reconcile } from "solid-js";
 import { immediateWrite } from "@core/helpers/immediateWrite";
 import { safeInvoke } from "@core/helpers/safeInvoke";
 import useToastState from "./toastState";
-import { TileNode, readTree } from "@core/helpers/tiling";
+import { TileNode, addPanel, panelsIn, readTree } from "@core/helpers/tiling";
 import { defaultHomeLayout, isHomePanel, isOldDefaultLayout } from "@core/helpers/homeLayout";
-import type { SystemBackend } from "@core/types";
+import type { ChangesOrder, ChangesView, SystemBackend } from "@core/types";
 
 export type CellEditMode = "viewer" | "inline";
 // Where the row a foreign key points at is shown.
@@ -28,6 +28,7 @@ export type Features = {
   database: boolean,
   ssh: boolean,
   vpn: boolean,
+  git: boolean,
 };
 
 export type TerminalCursor = "block" | "bar" | "underline";
@@ -77,6 +78,60 @@ const SYSTEM_BACKENDS: readonly SystemBackend[] = ["fran", "openvpn"];
 
 const DEFAULT_VPN: VpnSettings = { program: "", idleCloseSecs: 30, connectTimeoutSecs: 30, systemWith: "fran" };
 
+// Minutes between background fetches of open repositories. 0 is off.
+export const AUTO_FETCH_MINUTES: readonly number[] = [0, 15, 30, 60];
+export type HistoryOrder = "best" | "newest";
+const HISTORY_ORDERS: readonly HistoryOrder[] = ["best", "newest"];
+export const CHANGES_ORDERS: readonly ChangesOrder[] = ["path", "name", "change"];
+const CHANGES_VIEWS: readonly ChangesView[] = ["list", "tree"];
+// What switching branch does with changes: ask each time, take them along, or stash them on the branch left.
+export type SwitchWithChanges = "ask" | "bring" | "stash";
+export const SWITCH_WITH_CHANGES: readonly SwitchWithChanges[] = ["ask", "bring", "stash"];
+
+export type GitSettings = {
+  autoFetchMinutes: number,
+  // How History's search results are ordered.
+  historyOrder: HistoryOrder,
+  historyGraph: boolean,
+  changesOrder: ChangesOrder,
+  changesView: ChangesView,
+  // Where clones go. Empty is Fran in Documents. Never synced, folders differ per computer.
+  cloneFolder: string,
+  switchWithChanges: SwitchWithChanges,
+  // A push also sends new tags and takes tags deleted here off the remote.
+  pushTags: boolean,
+  // rerere
+  rememberResolutions: boolean,
+  // Pictures of authors from GitHub, for repositories whose remote is there. Sends their emails to GitHub.
+  authorPictures: boolean,
+  // Which of the signed-in accounts' notifications the OS shows.
+  notify: GitNotify,
+};
+
+export type GitNotify = { reviewRequested: boolean, mention: boolean, comment: boolean, checksFailed: boolean };
+
+const DEFAULT_NOTIFY: GitNotify = { reviewRequested: true, mention: true, comment: true, checksFailed: true };
+
+function notifyFromStored(stored: unknown): GitNotify {
+  const values = (stored && typeof stored === "object" ? stored : {}) as Partial<Record<keyof GitNotify, unknown>>;
+  const flag = (key: keyof GitNotify) => (typeof values[key] === "boolean" ? values[key] as boolean : DEFAULT_NOTIFY[key]);
+  return { reviewRequested: flag("reviewRequested"), mention: flag("mention"), comment: flag("comment"), checksFailed: flag("checksFailed") };
+}
+
+const DEFAULT_GIT: GitSettings = {
+  autoFetchMinutes: 60,
+  historyOrder: "best",
+  historyGraph: false,
+  changesOrder: "path",
+  changesView: "list",
+  cloneFolder: "",
+  switchWithChanges: "ask",
+  pushTags: true,
+  rememberResolutions: false,
+  authorPictures: true,
+  notify: DEFAULT_NOTIFY,
+};
+
 // 0 locks only when Fran starts.
 export const LOCK_AFTER_MINUTES: readonly number[] = [5, 15, 60, 0];
 
@@ -89,9 +144,12 @@ export type AppSettings = {
   format: FormatSettings,
   terminal: TerminalSettings,
   vpn: VpnSettings,
+  git: GitSettings,
   features: Features,
   onboardingVersion: number,
   homeLayout: TileNode | null,
+  // Set once the Repositories panel was put in a layout made before it existed, so removing it sticks.
+  repositoriesPanelAdded: boolean,
   recentConnections: RecentConnection[],
   lockAfterMinutes: number,
   // SSH hosts on Home as one-line rows instead of cards.
@@ -106,14 +164,17 @@ export type AppSettings = {
   newSecretsStoredIn: string,
 };
 
-// Database connections and SSH hosts, newest first.
-export type RecentConnection = { id: string, openedAt: number, kind: "database" | "ssh" };
+export type RecentKind = "database" | "ssh" | "git";
+const RECENT_KINDS: readonly RecentKind[] = ["database", "ssh", "git"];
+
+// Database connections, SSH hosts and repositories, newest first.
+export type RecentConnection = { id: string, openedAt: number, kind: RecentKind };
 
 export const RECENT_LIMIT = 8;
 
 export const ONBOARDING_VERSION = 1;
 
-const DEFAULT_FEATURES: Features = { database: true, ssh: false, vpn: false };
+const DEFAULT_FEATURES: Features = { database: true, ssh: false, vpn: false, git: true };
 
 const CELL_EDIT_MODES: readonly CellEditMode[] = ["viewer", "inline"];
 const REFERENCE_VIEWS: readonly ReferenceView[] = ["popover", "dialog"];
@@ -155,9 +216,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   format: DEFAULT_FORMAT,
   terminal: DEFAULT_TERMINAL,
   vpn: DEFAULT_VPN,
+  git: DEFAULT_GIT,
   features: DEFAULT_FEATURES,
   onboardingVersion: 0,
   homeLayout: defaultHomeLayout(),
+  repositoriesPanelAdded: true,
   recentConnections: [],
   lockAfterMinutes: 15,
   compactHosts: false,
@@ -207,28 +270,62 @@ function vpnFromStored(stored: unknown): VpnSettings {
   };
 }
 
+function gitFromStored(stored: unknown): GitSettings {
+  const values = (stored && typeof stored === "object" ? stored : {}) as Partial<Record<keyof GitSettings, unknown>>;
+  return {
+    autoFetchMinutes: oneOf(values.autoFetchMinutes, AUTO_FETCH_MINUTES, DEFAULT_GIT.autoFetchMinutes),
+    historyOrder: oneOf(values.historyOrder, HISTORY_ORDERS, DEFAULT_GIT.historyOrder),
+    historyGraph: typeof values.historyGraph === "boolean" ? values.historyGraph : DEFAULT_GIT.historyGraph,
+    changesOrder: oneOf(values.changesOrder, CHANGES_ORDERS, DEFAULT_GIT.changesOrder),
+    changesView: oneOf(values.changesView, CHANGES_VIEWS, DEFAULT_GIT.changesView),
+    cloneFolder: typeof values.cloneFolder === "string" ? values.cloneFolder : DEFAULT_GIT.cloneFolder,
+    switchWithChanges: oneOf(values.switchWithChanges, SWITCH_WITH_CHANGES, DEFAULT_GIT.switchWithChanges),
+    pushTags: typeof values.pushTags === "boolean" ? values.pushTags : DEFAULT_GIT.pushTags,
+    rememberResolutions: typeof values.rememberResolutions === "boolean" ? values.rememberResolutions : DEFAULT_GIT.rememberResolutions,
+    authorPictures: typeof values.authorPictures === "boolean" ? values.authorPictures : DEFAULT_GIT.authorPictures,
+    notify: notifyFromStored(values.notify),
+  };
+}
+
 function featuresFromStored(stored: unknown): Features {
   const values = (stored && typeof stored === "object" ? stored : {}) as Partial<Record<keyof Features, unknown>>;
   const features = {
     database: typeof values.database === "boolean" ? values.database : DEFAULT_FEATURES.database,
     ssh: typeof values.ssh === "boolean" ? values.ssh : DEFAULT_FEATURES.ssh,
     vpn: typeof values.vpn === "boolean" ? values.vpn : DEFAULT_FEATURES.vpn,
+    // Saved before the git client existed, which turns it on for existing installs too.
+    git: typeof values.git === "boolean" ? values.git : DEFAULT_FEATURES.git,
   };
-  return features.database || features.ssh || features.vpn ? features : { ...DEFAULT_FEATURES };
+  return features.database || features.ssh || features.vpn || features.git ? features : { ...DEFAULT_FEATURES };
+}
+
+// Up to `RECENT_LIMIT` of each kind, newest first, so opening connections never pushes the repositories out.
+export function keepRecentPerKind(list: RecentConnection[]): RecentConnection[] {
+  const seen = new Map<RecentKind, number>();
+  return list.filter(item => {
+    const count = (seen.get(item.kind) ?? 0) + 1;
+    seen.set(item.kind, count);
+    return count <= RECENT_LIMIT;
+  });
 }
 
 function recentFromStored(stored: unknown): RecentConnection[] {
   if (!Array.isArray(stored)) return [];
-  return stored
+  return keepRecentPerKind(stored
     .filter((item): item is RecentConnection => typeof item?.id === "string" && typeof item?.openedAt === "number")
-    .slice(0, RECENT_LIMIT)
-    .map(item => ({ id: item.id, openedAt: item.openedAt, kind: item.kind === "ssh" ? "ssh" : "database" }));
+    .map(item => ({ id: item.id, openedAt: item.openedAt, kind: oneOf(item.kind, RECENT_KINDS, "database") })));
 }
 
 function homeLayoutFromStored(stored: unknown): TileNode | null {
   if (stored === null) return null;
   const tree = readTree(stored, isHomePanel);
   return tree && !isOldDefaultLayout(tree) ? tree : defaultHomeLayout();
+}
+
+// A layout arranged before the Repositories panel existed gets it once.
+function withRepositoriesPanel(layout: TileNode | null, added: unknown): TileNode | null {
+  if (added === true || !layout || panelsIn(layout).includes("repositories")) return layout;
+  return addPanel(layout, "repositories");
 }
 
 // Keys missing from an older file, or holding values this version doesn't know, take the default.
@@ -249,11 +346,13 @@ function fromStored(stored: unknown): AppSettings {
     format: formatFromStored(values.format),
     terminal: terminalFromStored(values.terminal),
     vpn: vpnFromStored(values.vpn),
+    git: gitFromStored(values.git),
     features: featuresFromStored(values.features),
     onboardingVersion: Number.isInteger(values.onboardingVersion) && (values.onboardingVersion as number) >= 0
       ? values.onboardingVersion as number
       : 0,
-    homeLayout: homeLayoutFromStored(values.homeLayout),
+    homeLayout: withRepositoriesPanel(homeLayoutFromStored(values.homeLayout), values.repositoriesPanelAdded),
+    repositoriesPanelAdded: true,
     recentConnections: recentFromStored(values.recentConnections),
     lockAfterMinutes: oneOf(values.lockAfterMinutes, LOCK_AFTER_MINUTES, DEFAULT_SETTINGS.lockAfterMinutes),
     compactHosts: typeof values.compactHosts === "boolean" ? values.compactHosts : DEFAULT_SETTINGS.compactHosts,
@@ -290,6 +389,7 @@ function useSettingsStateInner() {
       format: { ...settings.format },
       terminal: { ...settings.terminal },
       vpn: { ...settings.vpn },
+      git: { ...settings.git },
       features: { ...settings.features },
     };
     const next = { ...previous, ...patch };
@@ -318,6 +418,10 @@ function useSettingsStateInner() {
     return update({ vpn: { ...settings.vpn, ...patch } });
   }
 
+  function updateGit(patch: Partial<GitSettings>) {
+    return update({ git: { ...settings.git, ...patch } });
+  }
+
   function updateFormat(patch: Partial<FormatSettings>) {
     return update({ format: { ...settings.format, ...patch } });
   }
@@ -326,7 +430,7 @@ function useSettingsStateInner() {
     return update({ terminal: { ...settings.terminal, ...patch } });
   }
 
-  return { settings, loaded, loadError, load, update, updateFormat, updateTerminal, updateVpn };
+  return { settings, loaded, loadError, load, update, updateFormat, updateTerminal, updateVpn, updateGit };
 }
 
 const useSettingsState = createRoot(useSettingsStateInner);

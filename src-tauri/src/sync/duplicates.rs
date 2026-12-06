@@ -5,9 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::items::{CONNECTION, FORWARD, IDENTITY, Item, KEY, PROXY, SAVED_QUERY, SECRET, SNIPPET, SSH_HOST, Stores, VPN, references, split_key};
+use super::items::{CONNECTION, FORGE_ACCOUNT, FORWARD, GIT_PROFILE, IDENTITY, Item, KEY, PROXY, REPOSITORY, SAVED_QUERY, SECRET, SNIPPET, SSH_HOST, Stores, VPN, references, split_key};
 use super::state::{Cloud, SyncFile};
 use crate::error::AppResult;
+use crate::git_store::{move_local, plain_remote};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +38,17 @@ fn field(content: &Value, path: &str) -> String {
 fn match_key(item: &Item) -> Option<String> {
     let (kind, _) = item.key.split_once(':')?;
     let content = &item.content;
+    if kind == REPOSITORY {
+        // Folder names differ between computers, so only the first remote counts.
+        let url = content.get("remotes")?.as_array()?.first()?.get("url")?.as_str()?;
+        return Some(format!("{kind}|{}", plain_remote(url)?));
+    }
+    if kind == FORGE_ACCOUNT {
+        return Some(format!("{kind}|{}|{}", field(content, "host"), field(content, "login")));
+    }
+    if kind == GIT_PROFILE {
+        return Some(format!("{kind}|{}", field(content, "email")));
+    }
     let target: &[&str] = match kind {
         CONNECTION => &["kind", "options.host", "options.port", "options.database", "options.path", "options.socketPath", "options.accountId"],
         SSH_HOST => &["host", "port"],
@@ -118,6 +130,13 @@ pub fn merge(stores: &Stores, local: &str, remote: &str) -> AppResult<BTreeSet<S
         if let Some((kind, _)) = item.key.split_once(':') {
             kinds.insert(kind.to_string());
         }
+    }
+    if kind == REPOSITORY {
+        // The kept copy takes this computer's folder, so the merged repository is still on it.
+        stores.git_local.update(|file| {
+            move_local(file, old, new);
+            Ok(())
+        })?;
     }
     stores.remove(local)?;
     Ok(kinds)

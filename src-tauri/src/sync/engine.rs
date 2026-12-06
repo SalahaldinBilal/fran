@@ -8,7 +8,7 @@ use serde_json::Value;
 use tokio::sync::{Notify, mpsc};
 use zeroize::Zeroizing;
 
-use super::items::{Item, SETTING, Stores, VAULT, category_of, is_order, label_of, references, split_key};
+use super::items::{Item, PREF, SETTING, Stores, VAULT, category_of, is_order, label_of, references, split_key, unknown_parts, with_unknown};
 pub use super::providers::ProblemReason;
 use super::providers::{CloudKind, Incoming, Opener, Outgoing, Provider, Pulled, Pushed, vault_prefix};
 use super::duplicates::{self, Duplicate};
@@ -215,10 +215,23 @@ fn kind_of(key: &str) -> String {
 
 /// Kept for settings only. They hold no passwords, so keeping their content in sync.json is fine.
 fn merge_base(key: &str, content: &Value) -> Option<Value> {
-    (kind_of(key) == SETTING && content.is_object()).then(|| content.clone())
+    let kind = kind_of(key);
+    ((kind == SETTING || kind == PREF) && content.is_object()).then(|| content.clone())
 }
 
-/// A three-way merge of one setting's parts. None when the setting isn't an object on every side.
+/// Whether both sides changed the same part, so one of them loses it.
+fn overlapping(base: &Value, local: &Value, remote: &Value) -> bool {
+    let (Some(base), Some(local), Some(remote)) = (base.as_object(), local.as_object(), remote.as_object()) else {
+        return false;
+    };
+    let names: BTreeSet<&String> = base.keys().chain(local.keys()).chain(remote.keys()).collect();
+    names.into_iter().any(|name| {
+        let (was, here, there) = (base.get(name), local.get(name), remote.get(name));
+        here != was && there != was && here != there
+    })
+}
+
+/// A three-way merge of one item's top-level parts. None when it isn't an object on every side.
 fn merged_setting(base: &Value, local: &Value, remote: &Value, remote_wins: bool) -> Option<Value> {
     let (base, local, remote) = (base.as_object()?, local.as_object()?, remote.as_object()?);
     let names: BTreeSet<&String> = base.keys().chain(local.keys()).chain(remote.keys()).collect();
@@ -300,11 +313,19 @@ impl Engine {
         &self.stores
     }
 
-    /// Every item, the shared category defaults from `file` included.
+    /// Every item, the shared category defaults from `file` included, with the parts a newer Fran sent that this one can't store.
     fn collect(&self, file: &SyncFile) -> AppResult<BTreeMap<String, Item>> {
         let mut items = self.stores.collect()?;
-        let routes = shared_routes::item(file);
-        items.insert(routes.key.clone(), routes);
+        for routes in shared_routes::items(file) {
+            items.insert(routes.key.clone(), routes);
+        }
+        for cloud in &file.clouds {
+            for (key, record) in cloud.records.iter().filter(|(_, record)| follows(record)) {
+                if let (Some(unknown), Some(item)) = (&record.unknown, items.get_mut(key)) {
+                    with_unknown(&mut item.content, unknown);
+                }
+            }
+        }
         Ok(items)
     }
 
@@ -373,7 +394,7 @@ impl Engine {
         if known.as_ref().is_some_and(|known| known.revision >= change.revision) {
             return Ok(());
         }
-        let unfollowed = RecordState { revision: change.revision, hash: String::new(), deleted: change.deleted, modified_at: change.modified_at, base: None, unread: false };
+        let unfollowed = RecordState { revision: change.revision, deleted: change.deleted, modified_at: change.modified_at, ..RecordState::default() };
         if kept_local(&applying.file, key) {
             return applying.set_record(key, unfollowed);
         }
@@ -432,13 +453,25 @@ impl Engine {
             return applying.set_record(key, unfollowed);
         }
 
-        let followed = RecordState { revision: change.revision, hash: remote_hash.clone(), deleted: false, modified_at: change.modified_at, base: merge_base(key, &change.content), unread: false };
+        let followed = RecordState {
+            revision: change.revision,
+            hash: remote_hash.clone(),
+            modified_at: change.modified_at,
+            base: merge_base(key, &change.content),
+            unknown: unknown_parts(key, &change.content),
+            ..RecordState::default()
+        };
 
-        // Both sides changed one setting. Each part goes to whichever side changed it, the newer edit only where both did.
+        // Both sides changed one setting, or an item edited here while only a newer Fran could read the cloud's copy.
+        // Each part goes to whichever side changed it, the newer edit only where both did, and the losing side is kept.
         if dirty
             && let (Some(local), Some(base)) = (&local, agreed.and_then(|agreed| agreed.base.as_ref()))
             && let Some(merged) = merged_setting(base, &local.content, &change.content, remote_wins)
         {
+            if overlapping(base, &local.content, &change.content) {
+                let (lost, reason) = if remote_wins { (&local.content, ReplacedReason::Replaced) } else { (&change.content, ReplacedReason::Overwritten) };
+                self.keep_replaced(applying, key, lost, reason)?;
+            }
             if merged != local.content {
                 self.stores.write(key, &merged)?;
                 applying.items.insert(key.to_string(), Item { content: merged, ..local.clone() });
@@ -480,14 +513,16 @@ impl Engine {
             self.keep_replaced(applying, key, &local.content, ReplacedReason::Replaced)?;
         }
         let written = if shared_routes::is_routes(key) {
-            shared_routes::apply(&mut applying.file, &change.content);
+            shared_routes::apply(&mut applying.file, key, &change.content);
             Ok(())
         } else {
             self.stores.write(key, &change.content)
         };
         if written.is_err() {
-            // Written by a newer Fran in a shape this one can't store. Left alone until this one is updated.
-            return applying.set_record(key, RecordState { unread: true, ..unfollowed });
+            // Written by a newer Fran in a shape this one can't store. Left alone until this one is updated, with what
+            // was agreed until now, so an edit made here meanwhile can be merged into the cloud's copy after the update.
+            let base = local.filter(|_| !dirty && !is_vault(key)).map(|local| local.content);
+            return applying.set_record(key, RecordState { unread: true, base, ..unfollowed });
         }
         let category = category_of(key).unwrap_or(Category::Connections);
         let stand_in = Item { key: key.to_string(), category, group: None, owner: None, pinned: None, label: label_of(key, &change.content), content: change.content.clone() };
@@ -604,7 +639,7 @@ impl Engine {
             });
         }
 
-        for (key, record) in cloud.records.iter().filter(|(_, record)| follows(record)) {
+        for (key, record) in cloud.records.iter().filter(|(key, record)| follows(record) && !cloud.rechecking.contains(*key)) {
             let tombstone = |moved_to: Option<String>| Outgoing {
                 key: key.clone(),
                 base_revision: record.revision,
@@ -669,7 +704,8 @@ impl Engine {
                         let hash = if change.deleted { String::new() } else { hasher.of(&change.content) };
                         let cloud = file.cloud_mut(cloud_id).ok_or_else(unknown_cloud)?;
                         let base = if change.deleted { None } else { merge_base(key, &change.content) };
-                        cloud.records.insert(key.clone(), RecordState { revision: *revision, hash, deleted: change.deleted, modified_at: change.modified_at, base, unread: false });
+                        let unknown = if change.deleted { None } else { unknown_parts(key, &change.content) };
+                        cloud.records.insert(key.clone(), RecordState { revision: *revision, hash, deleted: change.deleted, modified_at: change.modified_at, base, unknown, unread: false });
                         cloud.dirty_since.remove(key);
                         if change.deleted {
                             cloud.refs.remove(key);
@@ -756,6 +792,7 @@ impl Engine {
         if self.state.read(|file| file.app_version == version)? {
             return Ok(());
         }
+        let hasher = self.hasher()?;
         self.state.update(|file| {
             // Fran up to 0.4.1 didn't mark unread records, so there any live one it didn't follow counts.
             let unmarked = file.app_version.is_empty();
@@ -766,7 +803,13 @@ impl Engine {
                 if keys.is_empty() {
                     continue;
                 }
-                cloud.records.retain(|key, _| !keys.contains(key));
+                for key in &keys {
+                    // What was agreed before stays as the base, so an edit made here meanwhile is merged instead of lost.
+                    if let Some(base) = cloud.records.remove(key).and_then(|record| record.base.filter(|_| !record.deleted)) {
+                        let agreed = RecordState { hash: hasher.of(&base), base: Some(base), ..RecordState::default() };
+                        cloud.records.insert(key.clone(), agreed);
+                    }
+                }
                 cloud.cursor = 0;
                 cloud.rechecking.extend(keys);
             }

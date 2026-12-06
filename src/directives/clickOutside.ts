@@ -3,12 +3,17 @@ import { onCleanup } from "solid-js";
 export function clickOutside(onOutsideClick: () => void) {
   let element: HTMLElement | undefined;
 
-  function onPointerDown(event: MouseEvent) {
+  // A press that starts a drag cancels its mousedown, so presses are watched with pointerdown.
+  function onPointerDown(event: PointerEvent) {
     if (element && event.target instanceof Node && !element.contains(event.target)) onOutsideClick();
   }
 
-  document.addEventListener("mousedown", onPointerDown, { capture: true });
-  onCleanup(() => document.removeEventListener("mousedown", onPointerDown, { capture: true }));
+  window.addEventListener("pointerdown", onPointerDown, { capture: true });
+  window.addEventListener("blur", onOutsideClick);
+  onCleanup(() => {
+    window.removeEventListener("pointerdown", onPointerDown, { capture: true });
+    window.removeEventListener("blur", onOutsideClick);
+  });
 
   return (next: HTMLElement) => {
     element = next;

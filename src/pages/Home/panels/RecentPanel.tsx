@@ -1,14 +1,15 @@
 import shared from "./Panels.module.scss";
-import { For, Show, createMemo } from "solid-js";
-import { Database, History, SquareTerminal } from "@core/icons";
-import useSettingsState from "@core/states/settingsState";
+import { For, Match, Show, Switch, createMemo } from "solid-js";
+import { Database, FolderGit, History, SquareTerminal } from "@core/icons";
+import useSettingsState, { RECENT_LIMIT } from "@core/states/settingsState";
+import useGitState from "@core/states/gitState";
 import useConnectionsState from "@core/states/connectionsState";
 import useWorkspaceState from "@core/states/workspaceState";
 import useSshState from "@core/states/sshState";
 import useTerminalState from "@core/states/terminalState";
 import { describeConnection } from "@core/databases";
 import { featureOn } from "@core/helpers/features";
-import { ConnectionProfile, SshHost } from "@core/types";
+import { ConnectionProfile, Repository, SshHost } from "@core/types";
 import EmptyState from "@core/components/EmptyState/EmptyState";
 import Spinner from "@core/components/Spinner/Spinner";
 import { ItemIcon } from "@core/components/ItemParts/ItemParts";
@@ -36,7 +37,26 @@ function timeAgo(timestamp: number): string {
 
 type RecentItem =
   | { kind: "database", profile: ConnectionProfile, target: string, openedAt: number }
-  | { kind: "ssh", host: SshHost, target: string, openedAt: number };
+  | { kind: "ssh", host: SshHost, target: string, openedAt: number }
+  | { kind: "git", repository: Repository, target: string, openedAt: number };
+
+function RepositoryItem(props: { item: Extract<RecentItem, { kind: "git" }> }) {
+  return (
+    <button
+      type="button"
+      class={shared.Row}
+      style={{ "--row-color": props.item.repository.color ?? "var(--accent)" }}
+      onClick={() => void useGitState.openGit(props.item.repository.id)}
+    >
+      <ItemIcon><FolderGit size={15} /></ItemIcon>
+      <span class={shared.RowText}>
+        <span class={shared.RowName}>{props.item.repository.name}</span>
+        <span class={shared.RowSub}>{props.item.target}</span>
+      </span>
+      <span class={shared.RowEnd}>{timeAgo(props.item.openedAt)}</span>
+    </button>
+  );
+}
 
 function HostItem(props: { item: Extract<RecentItem, { kind: "ssh" }> }) {
   return (
@@ -84,10 +104,26 @@ function DatabaseItem(props: { item: Extract<RecentItem, { kind: "database" }> }
   );
 }
 
-const recentKey = (item: RecentItem) => (item.kind === "ssh" ? `ssh:${item.host.id}` : `database:${item.profile.id}`);
+function recentKey(item: RecentItem): string {
+  switch (item.kind) {
+    case "ssh": return `ssh:${item.host.id}`;
+    case "git": return `git:${item.repository.id}`;
+    default: return `database:${item.profile.id}`;
+  }
+}
 
 function RecentRow(props: { item: RecentItem }) {
-  return <>{props.item.kind === "ssh" ? <HostItem item={props.item} /> : <DatabaseItem item={props.item} />}</>;
+  const host = createMemo(() => (props.item.kind === "ssh" ? props.item : null));
+  const repository = createMemo(() => (props.item.kind === "git" ? props.item : null));
+  const database = createMemo(() => (props.item.kind === "database" ? props.item : null));
+
+  return (
+    <Switch>
+      <Match when={host()}>{item => <HostItem item={item()} />}</Match>
+      <Match when={repository()}>{item => <RepositoryItem item={item()} />}</Match>
+      <Match when={database()}>{item => <DatabaseItem item={item()} />}</Match>
+    </Switch>
+  );
 }
 
 function RecentPanel(props: PanelProps) {
@@ -97,6 +133,11 @@ function RecentPanel(props: PanelProps) {
   const items = createMemo(() => {
     const needle = props.search.trim().toLowerCase();
     return settings.recentConnections.flatMap((recent): RecentItem[] => {
+      if (recent.kind === "git") {
+        const repository = useGitState.repository(recent.id);
+        if (!featureOn("git") || !repository || (needle && !repository.name.toLowerCase().includes(needle))) return [];
+        return [{ kind: "git", repository, target: repository.path ?? "Not on this computer", openedAt: recent.openedAt }];
+      }
       if (recent.kind === "ssh") {
         const host = useSshState.host(recent.id);
         if (!featureOn("ssh") || !host || (needle && !host.label.toLowerCase().includes(needle))) return [];
@@ -106,7 +147,7 @@ function RecentPanel(props: PanelProps) {
       if (!featureOn("database") || !profile || (needle && !profile.name.toLowerCase().includes(needle))) return [];
       const target = describeConnection(profile);
       return [{ kind: "database", profile, target, openedAt: recent.openedAt }];
-    });
+    }).slice(0, RECENT_LIMIT);
   });
 
   return (
@@ -115,7 +156,7 @@ function RecentPanel(props: PanelProps) {
         when={items().length > 0}
         fallback={
           <div class={shared.Center}>
-            <EmptyState icon={History} title="Nothing yet" description="Connections and hosts you open show up here." />
+            <EmptyState icon={History} title="Nothing yet" description="Connections, hosts and repositories you open show up here." />
           </div>
         }
       >

@@ -8,6 +8,32 @@
   margin: 0;
   color: var(--text);
   font-size: var(--font-md);
+  white-space: pre-line;
+}
+
+.Textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  outline: none;
+  background-color: var(--control);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  resize: vertical;
+  transition: var(--transition-colors);
+
+  &:hover {
+    border-color: var(--control-border-hover);
+  }
+
+  &:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+  }
 }
 
 .HostKey {

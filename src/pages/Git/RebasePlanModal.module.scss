@@ -1,0 +1,227 @@
+.Loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+}
+
+.Problem {
+  margin-right: auto;
+  color: var(--danger);
+  font-size: var(--font-sm);
+}
+
+.Plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 16px;
+  max-height: 60vh;
+}
+
+.Steps,
+.Result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.Result {
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
+}
+
+.Heading {
+  padding: 0 4px 6px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.Step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px 6px 4px;
+  border-radius: var(--radius-md);
+  outline: none;
+
+  &:hover,
+  &:focus-visible {
+    background-color: var(--surface-hover);
+  }
+
+  // The place a dragged commit would land, in the 4px gap between rows.
+  &.DropAbove::before,
+  &.DropBelow::after {
+    content: "";
+    position: absolute;
+    right: 4px;
+    left: 4px;
+    height: 2px;
+    border-radius: 1px;
+    background-color: var(--accent);
+    pointer-events: none;
+  }
+
+  &.DropAbove::before {
+    top: -3px;
+  }
+
+  &.DropBelow::after {
+    bottom: -3px;
+  }
+
+  &.Dragged {
+    opacity: 0.5;
+  }
+}
+
+.Dragging {
+  cursor: grabbing;
+
+  .Step:hover {
+    background-color: transparent;
+  }
+
+  .Step.Dragged {
+    background-color: var(--surface-hover);
+  }
+
+  .Grip {
+    cursor: grabbing;
+  }
+}
+
+.Grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 26px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+
+  &:hover {
+    color: var(--text);
+  }
+}
+
+.StepLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.Moves {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.Action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 104px;
+  height: 26px;
+  padding: 0 8px;
+  flex-shrink: 0;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--control);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--control-border-hover);
+  }
+}
+
+.reword,
+.edit,
+.split {
+  color: var(--accent-strong);
+}
+
+.squash,
+.fixup {
+  color: var(--warning);
+}
+
+.drop {
+  color: var(--danger);
+}
+
+.Subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Meta {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.Dropped .Subject {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.Folded .Subject {
+  color: var(--text-muted);
+}
+
+.Message {
+  box-sizing: border-box;
+  width: calc(100% - 88px);
+  margin-left: 88px;
+  padding: 6px 8px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  outline: none;
+  background-color: var(--control);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  resize: vertical;
+
+  &:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+  }
+}
+
+.Made {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 4px;
+}
+
+.Badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-hover);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}

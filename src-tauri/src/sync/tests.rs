@@ -13,6 +13,8 @@ use super::providers::{CloudKind, Incoming, Opener, Outgoing, Provider, Pulled, 
 use super::state::{Category, ReplacedReason, SyncStore, Target};
 use crate::connections::{ConnectionProfile, ConnectionStore};
 use crate::error::{AppError, AppResult};
+use crate::forge::accounts::AccountStore;
+use crate::git_store::{GitLocalStore, RepositoryStore};
 use crate::saved_queries::SavedQueryStore;
 use crate::secrets::SecretsStore;
 use crate::settings::SettingsStore;
@@ -67,10 +69,13 @@ impl Provider for MemoryProvider {
         self.0.only.is_none_or(|only| only == category)
     }
 
+    /// Like the server, only each record's latest copy, in the order of their last change.
     async fn pull(&self, cursor: u64) -> AppResult<Pulled> {
         self.0.check_up()?;
         let log = self.0.log.lock().unwrap();
-        Ok(Pulled { changes: log.iter().skip(cursor as usize).cloned().collect(), cursor: log.len() as u64, more: false, problems: Vec::new() })
+        let newer: Vec<&Incoming> = log.iter().skip(cursor as usize).collect();
+        let changes = newer.iter().enumerate().filter(|(at, record)| newer[at + 1..].iter().all(|later| later.key != record.key)).map(|(_, record)| (*record).clone()).collect();
+        Ok(Pulled { changes, cursor: log.len() as u64, more: false, problems: Vec::new() })
     }
 
     async fn push(&self, changes: Vec<Outgoing>) -> AppResult<Vec<(String, Pushed)>> {
@@ -126,6 +131,9 @@ pub(crate) fn new_folder() -> (PathBuf, Stores) {
         snippets: Arc::new(SnippetStore::load(dir.join("snippets.json"))),
         known_hosts: Arc::new(KnownHosts::load(dir.join("known_hosts.json"))),
         settings: Arc::new(SettingsStore::load(dir.join("settings.json"))),
+        repositories: Arc::new(RepositoryStore::load(dir.join("repositories.json"))),
+        git_local: Arc::new(GitLocalStore::load(dir.join("git_local.json"))),
+        accounts: Arc::new(AccountStore::load(dir.join("git_accounts.json"))),
         vault: Arc::new(Vault::for_tests(dir.join("secrets.vault"))),
     };
     (dir, stores)
@@ -171,6 +179,9 @@ impl Computer {
             snippets: stores.snippets.clone(),
             known_hosts: stores.known_hosts.clone(),
             settings: stores.settings.clone(),
+            repositories: stores.repositories.clone(),
+            git_local: stores.git_local.clone(),
+            accounts: stores.accounts.clone(),
             vault: stores.vault.clone(),
         };
         self.engine = Self::start(&self.dir, stores, &self.clouds);
@@ -907,4 +918,244 @@ async fn settings_sync_without_the_ones_that_describe_one_computer() {
     assert_eq!(settings["defaultRowLimit"], 500);
     assert_eq!(settings["features"]["ssh"], false);
     assert_eq!(settings["vpn"], json!({ "program": "/usr/sbin/openvpn", "idleCloseSecs": 120 }));
+}
+
+/// One item of every kind this version stores through a type of its own, with fields only a newer Fran knows.
+fn items_from_a_newer_version() -> Vec<(&'static str, Value)> {
+    let future = json!({ "a": 1 });
+    let mut items = vec![
+        ("connection:c1", json!({ "id": "c1", "name": "Prod", "kind": "sqlite", "options": { "path": "/data/prod.db", "fromTheFuture": true } })),
+        ("sshHost:h1", json!({ "id": "h1", "label": "bastion", "host": "bastion.example.com", "port": 22 })),
+        ("identity:i1", json!({ "id": "i1", "label": "Deploy", "user": "deploy", "auth": { "kind": "password", "fromTheFuture": true } })),
+        ("key:k1", json!({ "id": "k1", "label": "Laptop key", "algorithm": "ssh-ed25519", "publicKey": "ssh-ed25519 AAAA", "fingerprint": "SHA256:abc", "storage": { "kind": "vault" }, "created": 1 })),
+        ("proxy:p1", json!({ "id": "p1", "label": "Office", "kind": "socks5", "host": "proxy.example.com", "port": 1080 })),
+        ("forward:f1", json!({ "id": "f1", "label": "Postgres", "kind": "local", "hostId": "h1", "listenPort": 15432, "targetHost": "db", "targetPort": 5432 })),
+        ("vpn:v1", json!({ "id": "v1", "label": "Office VPN", "remotes": [{ "host": "vpn.example.com", "port": 1194, "fromTheFuture": true }] })),
+        ("savedQuery:q1", json!({ "id": "q1", "name": "Users", "sql": "select * from users", "connectionId": null, "database": null })),
+        ("snippet:s1", json!({ "id": "s1", "label": "Logs", "command": "journalctl -f" })),
+        ("knownHost:bastion.example.com:22", json!({ "host": "bastion.example.com", "port": 22, "algorithm": "ssh-ed25519", "fingerprint": "SHA256:old" })),
+        ("secret:x1", json!({ "id": "x1", "name": "DB password", "note": "" })),
+        ("repository:r1", json!({ "id": "r1", "name": "app", "remotes": [{ "name": "origin", "url": "https://github.com/fran/app" }] })),
+        ("forgeAccount:a1", json!({ "id": "a1", "kind": "github", "host": "github.com", "login": "fran", "name": "Fran", "tokenKind": "device" })),
+        ("gitProfile:g1", json!({ "id": "g1", "authorName": "Fran", "email": "fran@example.com", "hosts": ["github.com"], "groups": [] })),
+    ];
+    for (_, content) in &mut items {
+        content["fromTheFuture"] = future.clone();
+    }
+    items
+}
+
+#[tokio::test]
+async fn an_edit_made_here_keeps_the_fields_a_newer_version_added_to_every_kind_of_item() {
+    let Pair { cloud, desktop, .. } = pair().await;
+    for (key, content) in items_from_a_newer_version() {
+        push_from_newer(&cloud, key, content);
+    }
+    desktop.sync().await;
+
+    // What a save in the window does: the item as this version knows it, with one field changed.
+    let here = desktop.stores().collect().unwrap();
+    for (key, _) in items_from_a_newer_version() {
+        let mut content = here[key].content.clone();
+        let field = ["name", "label", "authorName"].into_iter().find(|field| content.get(field).is_some()).unwrap_or("fingerprint");
+        content[field] = json!("Edited here");
+        desktop.stores().write(key, &content).unwrap();
+    }
+    desktop.noticed().await;
+    desktop.sync().await;
+
+    let latest = cloud.latest();
+    for (key, sent) in items_from_a_newer_version() {
+        let content = &latest[key].content;
+        assert!(["name", "label", "authorName", "fingerprint"].iter().any(|field| content[field] == "Edited here"), "{key} wasn't sent: {content}");
+        assert_eq!(content["fromTheFuture"], json!({ "a": 1 }), "{key}");
+        for (path, part) in [("options", "fromTheFuture"), ("auth", "fromTheFuture")] {
+            if sent[path].get(part).is_some() {
+                assert_eq!(content[path][part], true, "{key}");
+            }
+        }
+    }
+    assert_eq!(latest["vpn:v1"].content["remotes"][0]["fromTheFuture"], true);
+}
+
+/// What Fran up to 0.4.1 sends after any change: the category defaults it knows, rebuilt, with everything else dropped.
+fn push_from_041(cloud: &MemoryCloud) {
+    let mut routes = cloud.latest().get("routes:categories").map(|record| record.content.clone()).unwrap_or(json!({}));
+    let known = ["connections", "sshHosts", "identities", "proxies", "vpnProfiles", "savedQueries", "snippets", "forwards", "knownHosts", "secrets", "passwords", "privateKeys"];
+    routes.as_object_mut().unwrap().retain(|name, _| known.contains(&name.as_str()));
+    push_from_newer(cloud, "routes:categories", routes);
+}
+
+#[tokio::test]
+async fn fran_0_4_1_on_the_same_cloud_leaves_repositories_and_git_settings_alone() {
+    let Pair { cloud, laptop, desktop, laptop_cloud } = pair().await;
+    laptop.route(Category::Settings, &laptop_cloud).await;
+    laptop.route(Category::Repositories, &laptop_cloud).await;
+    laptop.stores().settings.update(|file| {
+        file.save(json!({ "git": { "autoFetchMinutes": 15, "cloneFolder": "D:/code" } }));
+        Ok(())
+    }).unwrap();
+    laptop.noticed().await;
+    laptop.sync().await;
+    assert!(!cloud.latest()["routes:categories"].content.as_object().unwrap().contains_key("repositories"));
+    assert!(!cloud.latest().contains_key("setting:git"), "0.4.1 deletes setting: items it doesn't know");
+
+    push_from_041(&cloud);
+    desktop.sync().await;
+    let view = desktop.engine.view().unwrap();
+    assert_eq!(view.routes.categories.get(&Category::Repositories), Some(&Target::Cloud(view.clouds[0].id.clone())));
+    let settings = desktop.stores().settings.read(|file| file.settings.clone()).unwrap().unwrap();
+    assert_eq!(settings["git"], json!({ "autoFetchMinutes": 15 }), "the clone folder stays on the laptop");
+
+    laptop.sync().await;
+    let view = laptop.engine.view().unwrap();
+    assert_eq!(view.routes.categories.get(&Category::Repositories), Some(&Target::Cloud(laptop_cloud)));
+}
+
+#[tokio::test]
+async fn an_edit_made_while_only_a_newer_version_could_read_the_item_is_merged_after_the_update() {
+    let Pair { cloud, laptop, mut desktop, .. } = pair().await;
+    laptop.save_connection("c1", "Prod", None).await;
+    laptop.sync().await;
+    desktop.sync().await;
+
+    push_from_newer(&cloud, "connection:c1", json!({ "id": "c1", "name": "Prod", "kind": "aDatabaseFromTheFuture", "options": {} }));
+    desktop.sync().await;
+    // Renamed and colored here while the cloud's copy can't be read. The newer Fran then moves the file and colors it too.
+    desktop.stores().connections.update(|file| {
+        let profile = file.connections.iter_mut().find(|profile| profile.id == "c1").unwrap();
+        profile.name = "Renamed here".into();
+        profile.color = Some("red".into());
+        Ok(())
+    }).unwrap();
+    desktop.noticed().await;
+    desktop.sync().await;
+    push_from_newer(&cloud, "connection:c1", json!({ "id": "c1", "name": "Prod", "color": "blue", "kind": "sqlite", "options": { "path": "/data/moved.db" } }));
+
+    desktop.restart_with(|file| file["appVersion"] = json!("0.0.1"));
+    desktop.sync().await;
+    let profile = desktop.stores().connections.read(|file| file.connections[0].clone()).unwrap();
+    let profile = serde_json::to_value(profile).unwrap();
+    assert_eq!(profile["name"], "Renamed here");
+    assert_eq!(profile["options"]["path"], "/data/moved.db");
+    assert_eq!(profile["color"], "blue", "both changed the color, so the cloud's copy keeps it");
+    let replaced = desktop.engine.view().unwrap().replaced;
+    assert_eq!(replaced.iter().map(|entry| (entry.key.as_str(), entry.reason)).collect::<Vec<_>>(), [("connection:c1", ReplacedReason::Replaced)]);
+
+    laptop.sync().await;
+    assert_eq!(laptop.connection_name("c1").as_deref(), Some("Renamed here"));
+}
+
+impl Computer {
+    async fn save_repository(&self, id: &str, name: &str, url: &str, path: &str) {
+        let repository = serde_json::from_value(json!({ "id": id, "name": name, "remotes": [{ "name": "origin", "url": url }] })).unwrap();
+        self.stores().repositories.update(|file| {
+            file.repositories.push(repository);
+            Ok(())
+        }).unwrap();
+        self.stores().git_local.update(|file| {
+            file.paths.insert(id.to_string(), path.to_string());
+            Ok(())
+        }).unwrap();
+        self.noticed().await;
+    }
+
+    fn repository_path(&self, id: &str) -> Option<String> {
+        self.stores().git_local.read(|file| file.paths.get(id).cloned()).unwrap()
+    }
+
+    /// What signing in to GitHub saves: the account, and its token in the vault.
+    async fn sign_in(&self, id: &str, login: &str, token: &str) {
+        let account = serde_json::from_value(json!({ "id": id, "kind": "github", "host": "github.com", "login": login, "tokenKind": "device" })).unwrap();
+        self.stores().accounts.update(|file| {
+            file.accounts.push(account);
+            Ok(())
+        }).unwrap();
+        self.stores().vault.set(&format!("forgeAccount:{id}:token"), token).unwrap();
+        self.noticed().await;
+    }
+
+    fn token_of(&self, id: &str) -> Option<String> {
+        self.stores().vault.get(&format!("forgeAccount:{id}:token")).unwrap().map(|token| token.to_string())
+    }
+}
+
+#[tokio::test]
+async fn a_github_account_reaches_the_other_computer_and_one_signed_in_there_too_is_merged_with_its_repositories() {
+    let Pair { cloud, laptop, desktop, laptop_cloud } = pair().await;
+    laptop.route(Category::GitAccounts, &laptop_cloud).await;
+    laptop.route(Category::Passwords, &laptop_cloud).await;
+    laptop.sign_in("a1", "fran", "gho_laptop").await;
+    laptop.sync().await;
+    assert!(cloud.latest().contains_key("forgeAccount:a1"));
+    assert!(cloud.latest().contains_key("vault:forgeAccount:a1:token"));
+
+    // The desktop signed in as the same user on its own, and a repository there uses that account.
+    desktop.sign_in("mine", "Fran", "gho_desktop").await;
+    desktop.save_repository("r1", "app", "https://github.com/fran/app", "/home/desk/app").await;
+    desktop.stores().repositories.update(|file| {
+        file.repositories[0].account = Some("mine".into());
+        Ok(())
+    }).unwrap();
+    desktop.noticed().await;
+    desktop.sync().await;
+    let pairs: Vec<(String, String)> = desktop.engine.view().unwrap().duplicates.into_iter().map(|duplicate| (duplicate.local, duplicate.remote)).collect();
+    assert_eq!(pairs, [("forgeAccount:mine".to_string(), "forgeAccount:a1".to_string())]);
+
+    desktop.engine.settle_duplicates(None, true).await.unwrap();
+    desktop.sync().await;
+    let accounts = desktop.stores().accounts.read(|file| file.accounts.iter().map(|account| account.id.clone()).collect::<Vec<_>>()).unwrap();
+    assert_eq!(accounts, ["a1"]);
+    let picked = desktop.stores().repositories.read(|file| file.repositories[0].account.clone()).unwrap();
+    assert_eq!(picked.as_deref(), Some("a1"), "the repository follows its account to the kept copy");
+    assert_eq!(desktop.token_of("a1").as_deref(), Some("gho_laptop"));
+    assert_eq!(desktop.token_of("mine"), None);
+
+    // Signing out on one computer signs out everywhere.
+    laptop.stores().accounts.update(|file| {
+        file.accounts.clear();
+        Ok(())
+    }).unwrap();
+    laptop.stores().vault.remove_prefix("forgeAccount:a1:").unwrap();
+    laptop.noticed().await;
+    laptop.sync().await;
+    desktop.sync().await;
+    assert!(desktop.stores().accounts.read(|file| file.accounts.is_empty()).unwrap());
+    assert_eq!(desktop.token_of("a1"), None);
+}
+
+#[tokio::test]
+async fn a_repository_reaches_the_other_computer_without_its_folder_and_one_cloned_there_too_is_merged() {
+    let Pair { cloud, laptop, desktop, laptop_cloud } = pair().await;
+    laptop.route(Category::Repositories, &laptop_cloud).await;
+    laptop.save_repository("r1", "app", "git@github.com:fran/app.git", "C:/Users/laptop/code/app").await;
+    laptop.save_repository("r2", "site", "https://github.com/fran/site", "C:/Users/laptop/code/site").await;
+    laptop.sync().await;
+    assert!(!cloud.holds_text("C:/Users/laptop"), "folders never leave the computer");
+
+    // The desktop already had a clone of one of them, under another name.
+    desktop.save_repository("mine", "my-app", "https://github.com/Fran/app", "/home/desk/app").await;
+    desktop.sync().await;
+    let names = desktop.stores().repositories.read(|file| file.repositories.iter().map(|repository| repository.name.clone()).collect::<Vec<_>>()).unwrap();
+    assert_eq!(names, ["app", "site", "my-app"]);
+    assert_eq!(desktop.repository_path("r2"), None, "not on this computer");
+    let pairs: Vec<(String, String)> = desktop.engine.view().unwrap().duplicates.into_iter().map(|duplicate| (duplicate.local, duplicate.remote)).collect();
+    assert_eq!(pairs, [("repository:mine".to_string(), "repository:r1".to_string())]);
+
+    desktop.engine.settle_duplicates(None, true).await.unwrap();
+    desktop.sync().await;
+    assert_eq!(desktop.repository_path("r1").as_deref(), Some("/home/desk/app"));
+    assert_eq!(desktop.repository_path("mine"), None);
+    assert_eq!(cloud.live(), ["repository:r1", "repository:r2"]);
+
+    // Removed on one computer, only the record goes on the other.
+    laptop.stores().repositories.update(|file| {
+        file.repositories.retain(|repository| repository.id != "r1");
+        Ok(())
+    }).unwrap();
+    laptop.noticed().await;
+    laptop.sync().await;
+    desktop.sync().await;
+    assert_eq!(desktop.repository_path("r1"), None);
+    assert!(desktop.stores().repositories.read(|file| file.repositories.iter().all(|repository| repository.id != "r1")).unwrap());
 }

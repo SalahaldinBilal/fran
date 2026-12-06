@@ -187,11 +187,6 @@
   flex-shrink: 0;
   border-radius: 50%;
   background-color: var(--text-muted);
-
-  .Tab:hover &,
-  .Tab.Active & {
-    display: none;
-  }
 }
 
 .Close {
@@ -215,6 +210,26 @@
   &:hover {
     background-color: var(--surface-active);
     color: var(--text-strong);
+  }
+
+  // Unsaved changes: the dot stands in the X's place on every tab, the active one too, until the tab is hovered.
+  &.HasModified {
+    opacity: 1;
+
+    .CloseIcon {
+      display: none;
+    }
+
+    .Tab:hover &,
+    &:focus-visible {
+      .Modified {
+        display: none;
+      }
+
+      .CloseIcon {
+        display: block;
+      }
+    }
   }
 }
 

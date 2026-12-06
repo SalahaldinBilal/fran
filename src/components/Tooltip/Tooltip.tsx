@@ -1,4 +1,4 @@
-import { Accessor, createEffect, createMemo, onCleanup } from "solid-js";
+import { Accessor, createEffect, createMemo, createSignal, flush, onCleanup } from "solid-js";
 import useTooltipState, { TooltipAnchor, TooltipOptions, TooltipValue } from "@core/states/tooltipState";
 
 function toOptions(value: TooltipValue): TooltipOptions | null {
@@ -47,5 +47,25 @@ export function tooltip(value: Accessor<TooltipValue>) {
     element.addEventListener("pointerenter", onEnter);
     element.addEventListener("pointerleave", onLeave);
     element.addEventListener("pointerdown", hideTooltip);
+  };
+}
+
+function cutsOff(element: HTMLElement): boolean {
+  return element.scrollWidth > element.clientWidth;
+}
+
+// An element whose children shrink on their own: cut off when any of them is.
+export function childCutsOff(element: HTMLElement): boolean {
+  return Array.from(element.children).some(child => cutsOff(child as HTMLElement));
+}
+
+// The whole text on hover, only while the element cuts it off with an ellipsis.
+export function fullTextTooltip(text: Accessor<string | null | undefined>, isClipped: (element: HTMLElement) => boolean = cutsOff) {
+  const [clipped, setClipped] = createSignal(false, { ownedWrite: true });
+  const attach = tooltip(() => (clipped() ? text() : null));
+  return (element: HTMLElement) => {
+    // Added before the tooltip's own listener, so it's measured by the time that one asks.
+    element.addEventListener("pointerenter", () => flush(() => setClipped(isClipped(element))));
+    attach(element);
   };
 }

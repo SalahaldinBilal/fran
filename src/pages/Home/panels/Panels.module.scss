@@ -118,6 +118,45 @@
   min-width: 0;
 }
 
+// Like the clone dialog's owners: the name, then what it is in a lighter tone.
+.SectionTitle {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 10px 4px;
+  color: var(--text);
+  font-size: var(--font-sm);
+  font-weight: 600;
+
+  &:first-child {
+    padding-top: 4px;
+  }
+}
+
+.SectionName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.SectionKind {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: 400;
+}
+
+.Visibility {
+  display: inline-flex;
+
+  &.Private {
+    color: var(--warning);
+  }
+}
+
 .RowName {
   display: block;
   overflow: hidden;

@@ -418,14 +418,14 @@ fn run(lab: &Result<Arc<Lab>, String>, case: LabCase) -> Result<(), Failed> {
 }
 
 /// `fran-vpn` is another package's binary, so Cargo doesn't hand its path to this test. It's built into the same
-/// target folder as the test: `target/<profile>/fran-vpn`, next to `deps/` where the test runs from.
+/// target folder as the test, `target/<profile>/fran-vpn`, and the test runs from a folder somewhere under that.
 fn worker_path() -> std::path::PathBuf {
     if let Some(path) = std::env::var_os("FRAN_VPN_WORKER") {
         return path.into();
     }
     let exe = std::env::current_exe().unwrap_or_default();
-    let dir = exe.parent().and_then(|deps| deps.parent()).map(std::path::Path::to_path_buf).unwrap_or_default();
-    dir.join(format!("fran-vpn{}", std::env::consts::EXE_SUFFIX))
+    let name = format!("fran-vpn{}", std::env::consts::EXE_SUFFIX);
+    exe.ancestors().map(|dir| dir.join(&name)).find(|path| path.is_file()).unwrap_or_else(|| std::path::PathBuf::from(&name))
 }
 
 /// Trials named `vpn::<case>`. The lab only starts when one of them is selected.

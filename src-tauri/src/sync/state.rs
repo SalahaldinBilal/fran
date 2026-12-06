@@ -25,10 +25,12 @@ pub enum Category {
     Secrets,
     Passwords,
     PrivateKeys,
+    Repositories,
+    GitAccounts,
 }
 
 impl Category {
-    pub const ALL: [Category; 13] = [
+    pub const ALL: [Category; 15] = [
         Self::Connections,
         Self::SshHosts,
         Self::Identities,
@@ -42,6 +44,8 @@ impl Category {
         Self::Secrets,
         Self::Passwords,
         Self::PrivateKeys,
+        Self::Repositories,
+        Self::GitAccounts,
     ];
 
     /// Never switched on by "Use for everything", and the only ones that can follow their item.
@@ -84,6 +88,9 @@ pub struct RecordState {
     /// Written by a newer Fran in a form this version can't store. The cloud's copy is never overwritten from here.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
+    /// The parts of the cloud's copy this version doesn't know. They go back with every push, so a newer Fran's fields survive an edit made here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unknown: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,6 +158,9 @@ pub struct SyncFile {
     /// Category defaults under names this version doesn't know, kept as they came so a newer Fran's choices survive.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub unknown_routes: BTreeMap<String, serde_json::Value>,
+    /// The same for `routes:git`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub unknown_git_routes: BTreeMap<String, serde_json::Value>,
     /// The Fran that last synced on this computer. Empty up to 0.4.1.
     pub app_version: String,
     /// Found after a first pull and not settled yet. The local side isn't sent until then.
@@ -167,6 +177,7 @@ impl Default for SyncFile {
             moved: BTreeMap::new(),
             waiting_routes: BTreeMap::new(),
             unknown_routes: BTreeMap::new(),
+            unknown_git_routes: BTreeMap::new(),
             app_version: String::new(),
             duplicates: Vec::new(),
         }

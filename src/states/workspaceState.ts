@@ -10,7 +10,7 @@ import {
 } from "@core/types";
 import useToastState from "./toastState";
 import usePromptState from "./promptState";
-import useSettingsState, { RECENT_LIMIT, isRowLimit } from "./settingsState";
+import useSettingsState, { RecentKind, isRowLimit, keepRecentPerKind } from "./settingsState";
 
 export const HOME_TAB_ID = "home";
 export const AGENTS_TAB_ID = "agents";
@@ -26,7 +26,8 @@ export type GlobalTab =
   | { id: typeof SYNC_TAB_ID, kind: "sync" }
   | { id: string, kind: "session", sessionId: string }
   | { id: string, kind: "terminal" }
-  | { id: string, kind: "sftp" };
+  | { id: string, kind: "sftp" }
+  | { id: string, kind: "git" };
 
 // Tab kinds whose state lives in another module close through it, which keeps this file free of import cycles.
 const tabClosers = new Map<GlobalTab["kind"], (id: string) => void>();
@@ -397,10 +398,10 @@ function useWorkspaceStateInner() {
     }
   }
 
-  function rememberRecent(id: string, kind: "database" | "ssh" = "database") {
+  function rememberRecent(id: string, kind: RecentKind = "database") {
     const { settings, update } = useSettingsState;
     const rest = settings.recentConnections.filter(item => item.id !== id).map(item => ({ ...item }));
-    void update({ recentConnections: [{ id, openedAt: Date.now(), kind }, ...rest].slice(0, RECENT_LIMIT) });
+    void update({ recentConnections: keepRecentPerKind([{ id, openedAt: Date.now(), kind }, ...rest]) });
   }
 
   function addGlobalTab(tab: GlobalTab) {

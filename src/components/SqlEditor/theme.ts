@@ -5,7 +5,7 @@ import { tags } from "@lezer/highlight";
 export const editorTheme = EditorView.theme({
   "&": {
     height: "100%",
-    color: "var(--text-strong)",
+    color: "var(--syntax-text)",
     backgroundColor: "var(--bg)",
     fontSize: "13px",
   },
@@ -136,14 +136,21 @@ export const editorTheme = EditorView.theme({
 }, { dark: true });
 
 export const highlightStyle = HighlightStyle.define([
-  { tag: tags.keyword, color: "#cf8e6d" },
-  { tag: [tags.typeName, tags.standard(tags.name)], color: "#cf8e6d" },
-  { tag: [tags.string, tags.special(tags.string)], color: "#6aab73" },
-  { tag: [tags.number, tags.bool, tags.null], color: "#2aacb8" },
-  { tag: [tags.lineComment, tags.blockComment, tags.comment], color: "#7a7e85", fontStyle: "italic" },
-  { tag: [tags.operator, tags.punctuation, tags.bracket], color: "#bcbec4" },
-  { tag: tags.special(tags.name), color: "#c77dbb" },
-  { tag: [tags.name, tags.propertyName], color: "#bcbec4" },
-  { tag: tags.quote, color: "#6aab73" },
+  { tag: [tags.keyword, tags.modifier, tags.self, tags.operatorKeyword, tags.definitionKeyword, tags.bool, tags.null], color: "var(--syntax-keyword)" },
+  { tag: [tags.controlKeyword, tags.moduleKeyword], color: "var(--syntax-control)" },
+  { tag: [tags.typeName, tags.standard(tags.name)], color: "var(--syntax-keyword)" },
+  { tag: [tags.className, tags.namespace], color: "var(--syntax-type)" },
+  { tag: [tags.string, tags.special(tags.string), tags.character, tags.attributeValue, tags.docString, tags.quote], color: "var(--syntax-string)" },
+  { tag: tags.escape, color: "var(--syntax-escape)" },
+  { tag: tags.regexp, color: "var(--syntax-regexp)" },
+  { tag: [tags.number, tags.unit, tags.color], color: "var(--syntax-number)" },
+  { tag: [tags.lineComment, tags.blockComment, tags.comment, tags.docComment], color: "var(--syntax-comment)" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.function(tags.definition(tags.variableName)), tags.macroName], color: "var(--syntax-function)" },
+  { tag: [tags.operator, tags.punctuation, tags.bracket], color: "var(--syntax-text)" },
+  { tag: [tags.special(tags.name), tags.propertyName, tags.attributeName, tags.definition(tags.propertyName)], color: "var(--syntax-variable)" },
+  { tag: [tags.atom, tags.constant(tags.variableName)], color: "var(--syntax-constant)" },
+  { tag: [tags.tagName, tags.heading], color: "var(--syntax-tag)" },
+  { tag: [tags.link, tags.url], color: "var(--syntax-link)", textDecoration: "underline" },
+  { tag: tags.name, color: "var(--syntax-text)" },
   { tag: tags.invalid, color: "var(--danger)" },
 ]);

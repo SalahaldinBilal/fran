@@ -15,6 +15,7 @@ use super::Vault;
 use super::os_auth::{self, Outcome};
 use crate::connections::{ConnectionStore, ConnectionsFile, SecretOwner};
 use crate::error::{AppError, AppResult, ErrorDetail};
+use crate::forge::accounts::AccountsFile;
 use crate::secrets::SecretsFile;
 use crate::ssh_store::{SshFile, SshStore};
 use crate::vpn_store::{VpnFile, VpnStore};
@@ -41,6 +42,7 @@ pub enum SecretGroup {
     Vpn,
     /// A named secret's value.
     Secret,
+    ForgeAccount,
     /// Fran's own keys, like the one for agent history.
     Internal,
     Unknown,
@@ -64,6 +66,7 @@ struct Stores {
     ssh: SshFile,
     vpn: VpnFile,
     secrets: SecretsFile,
+    accounts: AccountsFile,
 }
 
 fn connection_slot_label(file: &ConnectionsFile, id: &str, slot: &str) -> String {
@@ -93,6 +96,7 @@ fn owner_of(vault_id: &str) -> Option<(SecretOwner, &str)> {
         "proxy" => SecretOwner::Proxy(id),
         "vpn" => SecretOwner::Vpn(id),
         "secret" => SecretOwner::Secret(id),
+        "forgeAccount" => SecretOwner::ForgeAccount(id),
         _ => return None,
     };
     Some((owner, slot))
@@ -174,6 +178,12 @@ fn describe(vault_id: &str, stores: &Stores) -> SavedSecret {
             stores.secrets.secret(id).map(|secret| secret.name.clone()),
             "Secret".to_string(),
         ),
+        "forgeAccount" => (
+            SecretOwner::ForgeAccount(id.to_string()),
+            SecretGroup::ForgeAccount,
+            stores.accounts.account(id).map(|account| format!("{} on {}", account.login, account.host)),
+            "Token".to_string(),
+        ),
         _ => return unknown(),
     };
     SavedSecret {
@@ -188,7 +198,13 @@ fn describe(vault_id: &str, stores: &Stores) -> SavedSecret {
 }
 
 fn stores(connections: &ConnectionStore, ssh: &SshStore, vpn: &VpnStore) -> AppResult<Stores> {
-    Ok(Stores { connections: connections.read(Clone::clone)?, ssh: ssh.snapshot()?, vpn: vpn.snapshot()?, secrets: crate::secrets::snapshot()? })
+    Ok(Stores {
+        connections: connections.read(Clone::clone)?,
+        ssh: ssh.snapshot()?,
+        vpn: vpn.snapshot()?,
+        secrets: crate::secrets::snapshot()?,
+        accounts: crate::forge::accounts::snapshot()?,
+    })
 }
 
 /// "Password" reads as "password" in a sentence, "SSH password" stays as it is.
@@ -437,7 +453,7 @@ mod tests {
             secrets: vec![NamedSecret { id: "s1".to_string(), name: "PROD_DB_HOST".to_string(), ..NamedSecret::default() }],
             ..Default::default()
         };
-        Stores { connections: ConnectionsFile::default(), ssh, vpn: VpnFile::default(), secrets }
+        Stores { connections: ConnectionsFile::default(), ssh, vpn: VpnFile::default(), secrets, accounts: AccountsFile::default() }
     }
 
     #[test]

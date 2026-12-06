@@ -1,7 +1,7 @@
 import styles from "./Secrets.module.scss";
 import own from "./PasswordsView.module.scss";
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
-import { Copy, Database, Globe, KeyRound, Lock, LockOpen, Shield, TriangleAlert, User } from "@core/icons";
+import { Copy, Database, GitBranch, Globe, KeyRound, Lock, LockOpen, Shield, TriangleAlert, User } from "@core/icons";
 import { createLoader } from "@core/helpers/createLoader";
 import useSavedSecretsState from "@core/states/savedSecretsState";
 import useToastState from "@core/states/toastState";
@@ -20,6 +20,7 @@ const GROUPS: { group: SecretGroup, title: string, icon: typeof Lock, deleted: s
   { group: "key", title: "SSH key passphrases", icon: KeyRound, deleted: "A deleted key" },
   { group: "proxy", title: "Proxies", icon: Globe, deleted: "A deleted proxy" },
   { group: "vpn", title: "VPNs", icon: Shield, deleted: "A deleted VPN" },
+  { group: "forgeAccount", title: "Git accounts", icon: GitBranch, deleted: "A removed account" },
 ];
 
 // "Password" reads as "password" in a sentence, "SSH password" stays as it is.

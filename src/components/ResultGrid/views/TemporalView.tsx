@@ -1,14 +1,15 @@
 import styles from "./Views.module.scss";
-import { For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
-import { ChevronLeft, ChevronRight, Clock } from "@core/icons";
+import { Show, createMemo, untrack } from "solid-js";
+import { Clock } from "@core/icons";
 import { ColumnMeta } from "@core/types";
 import Button from "../../Button/Button";
 import { tooltip } from "../../Tooltip/Tooltip";
 import Facts, { Fact } from "./Facts";
+import MonthCalendar from "../../MonthCalendar/MonthCalendar";
 import {
   DateParts, TemporalValue, TimeParts, canonicalTemporal, currentTemporal, dayOfYear, describeDuration, formatDate,
-  formatTemporal, formatTime, fractionDigitsOf, isZeroDate, isZonedType, isoWeek, midnight, monthGrid, readTemporal,
-  relativeTo, sameDate, shiftMonth, temporalKind, today, totalSeconds, unixSeconds, utcDate,
+  formatTemporal, formatTime, fractionDigitsOf, isZeroDate, isZonedType, isoWeek, midnight, readTemporal,
+  relativeTo, temporalKind, today, totalSeconds, unixSeconds, utcDate,
 } from "./temporal";
 
 export type TemporalViewProps = {
@@ -19,9 +20,6 @@ export type TemporalViewProps = {
 };
 
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
-const monthTitle = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "long", timeZone: "UTC" });
-const weekdayName = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
-const WEEKDAYS = Array.from({ length: 7 }, (_, index) => weekdayName.format(utcDate({ year: 2024, month: 1, day: 1 + index })));
 
 type SegmentProps = {
   label: string,
@@ -112,16 +110,6 @@ function TemporalView(props: TemporalViewProps) {
   const zero = createMemo(() => date() !== null && isZeroDate(date()!));
   const realDate = createMemo(() => (date() && !zero() ? date() : null));
 
-  const initialMonth = untrack(() => realDate() ?? today());
-  const [view, setView] = createSignal({ year: initialMonth.year, month: initialMonth.month });
-
-  createEffect(realDate, next => {
-    if (next) setView({ year: next.year, month: next.month });
-  }, { defer: true });
-
-  const days = createMemo(() => monthGrid(view().year, view().month));
-  const todayDate = today();
-
   const facts = createMemo<Fact[]>(() => {
     const items: Fact[] = [];
     const day = realDate();
@@ -172,10 +160,6 @@ function TemporalView(props: TemporalViewProps) {
     if (kind() === "date") update({ date: now.date });
     else if (kind() === "time") update({ time: now.time });
     else update(now);
-  }
-
-  function moveView(delta: number) {
-    setView(shiftMonth(view().year, view().month, delta));
   }
 
   const nowTooltip = createMemo(() => (kind() === "date" ? "Set to today" : "Set to the current time"));
@@ -229,37 +213,7 @@ function TemporalView(props: TemporalViewProps) {
 
       <div class={[styles.TemporalBody, { [styles.TimeOnly]: kind() === "time" }]}>
         <Show when={kind() !== "time"}>
-          <div class={[styles.Calendar, { [styles.ReadOnly]: !props.editable }]}>
-            <div class={styles.CalendarHeader}>
-              <Button icon size="sm" tooltip="Previous month" onClick={() => moveView(-1)}>
-                <ChevronLeft size={16} />
-              </Button>
-              <span class={styles.MonthTitle}>{monthTitle.format(utcDate({ ...view(), day: 1 }))}</span>
-              <Button icon size="sm" tooltip="Next month" onClick={() => moveView(1)}>
-                <ChevronRight size={16} />
-              </Button>
-            </div>
-            <div class={styles.Weekdays}>
-              <For each={WEEKDAYS}>{name => <span>{name}</span>}</For>
-            </div>
-            <div class={styles.Days}>
-              <For each={days()}>
-                {day => (
-                  <button
-                    class={[styles.Day, {
-                      [styles.Outside]: day.month !== view().month,
-                      [styles.Today]: sameDate(day, todayDate),
-                      [styles.SelectedDay]: sameDate(day, realDate()),
-                    }]}
-                    tabindex={props.editable ? 0 : -1}
-                    onClick={() => pickDay(day)}
-                  >
-                    {day.day}
-                  </button>
-                )}
-              </For>
-            </div>
-          </div>
+          <MonthCalendar selected={realDate()} editable={props.editable} onPick={pickDay} />
         </Show>
 
         <div class={styles.Summary}>

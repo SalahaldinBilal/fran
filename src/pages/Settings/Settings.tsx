@@ -2,7 +2,7 @@ import styles from "./Settings.module.scss";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { JSX } from "@solidjs/web";
 import {
-  Bot, CircleAlert, Download, LucideIcon, Palette, Shield, ShieldCheck, SlidersHorizontal, SquareTerminal, Table2, Terminal as TerminalIcon, WandSparkles,
+  Bot, CircleAlert, Download, GitBranch, LucideIcon, Palette, Shield, ShieldCheck, SlidersHorizontal, SquareTerminal, Table2, Terminal as TerminalIcon, WandSparkles,
 } from "@core/icons";
 import VpnSettings from "./VpnSettings";
 import SecuritySettings from "./SecuritySettings";
@@ -19,6 +19,7 @@ import ResultSettings from "./ResultSettings";
 import AgentSettings from "./AgentSettings";
 import UpdateSettings from "./UpdateSettings";
 import TerminalSettings from "./TerminalSettings";
+import GitSettings from "./GitSettings";
 
 export type SettingsProps = {
   onOpenAgents: () => void,
@@ -48,6 +49,7 @@ function Settings(props: SettingsProps) {
     { id: "agents", label: "Agents", icon: Bot, feature: "database", view: () => <AgentSettings onOpenAgents={props.onOpenAgents} /> },
     { id: "terminal", label: "Terminal", icon: TerminalIcon, feature: "ssh", view: () => <TerminalSettings /> },
     { id: "vpn", label: "VPN", icon: Shield, feature: "vpn", view: () => <VpnSettings /> },
+    { id: "git", label: "Git", icon: GitBranch, feature: "git", view: () => <GitSettings /> },
     { id: "security", label: "Security", icon: ShieldCheck, feature: "any", view: () => <SecuritySettings /> },
     { id: "updates", label: "Updates", icon: Download, feature: "any", marked: updatePending, view: () => <UpdateSettings /> },
   ];

@@ -80,12 +80,13 @@ function ReferencedRow(props: ReferencedRowProps) {
       props.onClose();
     }
 
-    document.addEventListener("mousedown", closeOutside, { capture: true });
+    // A press that starts a drag cancels its mousedown, so presses are watched with pointerdown.
+    window.addEventListener("pointerdown", closeOutside, { capture: true });
     window.addEventListener("scroll", closeOutside, { capture: true });
     window.addEventListener("resize", closeOutside);
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => {
-      document.removeEventListener("mousedown", closeOutside, { capture: true });
+      window.removeEventListener("pointerdown", closeOutside, { capture: true });
       window.removeEventListener("scroll", closeOutside, { capture: true });
       window.removeEventListener("resize", closeOutside);
       window.removeEventListener("keydown", onKeyDown, { capture: true });

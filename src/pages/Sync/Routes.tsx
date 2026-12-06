@@ -1,7 +1,7 @@
 import styles from "./Routes.module.scss";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { Check, ChevronDown, Database, Lock, LucideIcon, Shield, SlidersHorizontal, SquareTerminal } from "@core/icons";
+import { Check, ChevronDown, Database, GitBranch, Lock, LucideIcon, Shield, SlidersHorizontal, SquareTerminal } from "@core/icons";
 import { cloudModule, withCloudModule } from "@core/clouds";
 import useSyncState from "@core/states/syncState";
 import useSettingsState from "@core/states/settingsState";
@@ -17,7 +17,7 @@ type Line = { id: SyncCategory, label: string, hint?: string };
 
 type Area = { id: string, title: string, icon: LucideIcon, feature: Feature, lines: Line[], sensitive?: boolean };
 
-// Ordered so each row of two pairs cards of about the same height: Databases with VPN, SSH with General.
+// Ordered so each row of two pairs cards of about the same height: Databases with VPN, SSH with General. Git is on its own.
 const AREAS: Area[] = [
   {
     id: "databases",
@@ -58,6 +58,16 @@ const AREAS: Area[] = [
       { id: "snippets", label: "Snippets" },
       { id: "settings", label: "Settings", hint: "With the choices on this page, except this one" },
       { id: "secrets", label: "Secrets", hint: "Names and notes, the values are below" },
+    ],
+  },
+  {
+    id: "git",
+    title: "Git",
+    icon: GitBranch,
+    feature: "git",
+    lines: [
+      { id: "repositories", label: "Repositories", hint: "Names, groups and remotes, never where they are on a computer" },
+      { id: "gitAccounts", label: "Accounts and author profiles", hint: "GitHub sign-ins and who commits are made as. Tokens go with passwords" },
     ],
   },
   {

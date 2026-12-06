@@ -53,7 +53,7 @@
 .Label {
   flex-shrink: 0;
   max-width: 45%;
-  color: #c77dbb;
+  color: var(--syntax-variable);
   white-space: pre-wrap;
 
   &.Index {
@@ -68,12 +68,15 @@
 
 // The same colors the value viewer gives JSON.
 .String {
-  color: #6aab73;
+  color: var(--syntax-string);
 }
 
-.Number,
+.Number {
+  color: var(--syntax-number);
+}
+
 .Word {
-  color: #2aacb8;
+  color: var(--syntax-keyword);
 }
 
 .Faint {

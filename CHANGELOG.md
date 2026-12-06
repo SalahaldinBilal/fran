@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- New: a Git client, with GitHub sign-in and pull requests. It works through your SSH hosts and VPNs, and your repositories sync to your clouds.
+
+### Changed
+
+- Code colors in the SQL editor, the value viewer and JSON views use VS Code's dark theme colors.
+
+### Fixed
+
+- Sync: an item edited here keeps the fields a newer Fran added to it. An item edited while only a newer Fran could read the cloud's copy keeps the edit after updating, where it didn't change the same part.
+
 ## [0.4.2] - 2026-12-01
 
 ### Fixed

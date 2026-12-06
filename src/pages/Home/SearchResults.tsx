@@ -1,7 +1,8 @@
 import styles from "./SearchResults.module.scss";
 import { For, Show, createMemo } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { ArrowLeftRight, CodeXml, Database, LucideIcon, Server, Shield } from "@core/icons";
+import { ArrowLeftRight, CodeXml, Database, FolderGit, LucideIcon, Server, Shield } from "@core/icons";
+import useGitState from "@core/states/gitState";
 import useVpnState from "@core/states/vpnState";
 import useVpnEditorState from "@core/states/vpnEditorState";
 import { vpnServer } from "@core/helpers/vpn";
@@ -15,6 +16,7 @@ import useWorkspaceState from "@core/states/workspaceState";
 import { featureOn } from "@core/helpers/features";
 import { withDatabaseModule } from "@core/databases";
 import { describeForward } from "@core/helpers/forwardRules";
+import { shownFolder } from "@core/helpers/git/sshFolder";
 
 export type SearchResult = {
   key: string,
@@ -97,6 +99,22 @@ export function searchEverything(search: string): SearchResult[] {
         color: profile.color,
         action: "Edit",
         run: () => useVpnEditorState.open(profile),
+      });
+    }
+  }
+
+  if (featureOn("git")) {
+    for (const repository of useGitState.repositories()) {
+      if (!matches(needle, repository.name, repository.path)) continue;
+      results.push({
+        key: `repository:${repository.id}`,
+        kind: "Repository",
+        label: repository.name,
+        sub: repository.path ? shownFolder(repository.path) : "Not on this computer",
+        icon: FolderGit,
+        color: repository.color,
+        action: "Open",
+        run: () => void useGitState.openGit(repository.id),
       });
     }
   }

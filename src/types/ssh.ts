@@ -6,7 +6,8 @@ export type SecretOwner =
   | { kind: "key", id: string }
   | { kind: "proxy", id: string }
   | { kind: "vpn", id: string }
-  | { kind: "secret", id: string };
+  | { kind: "secret", id: string }
+  | { kind: "forgeAccount", id: string };
 
 // A field path, or `slot:<name>` for a password slot, to the id of the named secret that fills it.
 export type SecretRefs = Record<string, string>;

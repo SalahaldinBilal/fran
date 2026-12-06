@@ -1,0 +1,108 @@
+.Loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+}
+
+.Sections {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+
+  > * + * {
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+}
+
+.General {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.Note {
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.Remotes {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.Remote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 6px 0 12px;
+
+  & + & {
+    border-top: 1px solid var(--border);
+  }
+}
+
+.RemoteName {
+  flex-shrink: 0;
+  min-width: 64px;
+  font-family: var(--font-mono);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.RemoteUrl {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.AddRemote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.AddName {
+  flex: 0 0 120px;
+}
+
+.AddUrl {
+  flex: 1;
+  min-width: 0;
+}
+
+.Ignore {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 160px;
+  padding: 8px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  outline: none;
+  background-color: var(--control);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  resize: vertical;
+  transition: var(--transition-colors);
+
+  &:hover {
+    border-color: var(--control-border-hover);
+  }
+
+  &:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+  }
+}

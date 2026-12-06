@@ -14,6 +14,8 @@ export type InputProps = {
   mono?: boolean,
   autofocus?: boolean,
   clearable?: boolean,
+  // No border, rounding, fill or focus ring, for a field that fills a strip of its own.
+  bare?: boolean,
   min?: number,
   max?: number,
   before?: JSX.Element,
@@ -57,6 +59,7 @@ function Input(props: InputProps) {
         [styles.Focused]: focused(),
         [styles.Disabled]: props.disabled ?? false,
         [styles.Mono]: props.mono ?? false,
+        [styles.Bare]: props.bare ?? false,
       }]}
       style={props.style}
       onMouseDown={event => {

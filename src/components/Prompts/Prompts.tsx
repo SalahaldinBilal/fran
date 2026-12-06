@@ -229,15 +229,18 @@ function ConfirmPrompt() {
   return (
     <Modal
       show={confirmRequest() !== null}
-      onHide={() => confirmRequest()?.resolve(false, false)}
+      onHide={() => confirmRequest()?.resolve(null, false)}
       title={confirmRequest()?.title}
-      width={420}
+      width={confirmRequest()?.otherLabel ? 480 : 420}
       footer={
         <>
-          <Button variant="subtle" onClick={() => confirmRequest()?.resolve(false, false)}>Cancel</Button>
+          <Button variant="subtle" onClick={() => confirmRequest()?.resolve(null, false)}>Cancel</Button>
+          <Show when={confirmRequest()?.otherLabel}>
+            {label => <Button variant="subtle" onClick={() => confirmRequest()?.resolve("other", option())}>{label()}</Button>}
+          </Show>
           <Button
             variant={confirmRequest()?.danger ? "danger" : "primary"}
-            onClick={() => confirmRequest()?.resolve(true, option())}
+            onClick={() => confirmRequest()?.resolve("confirm", option())}
           >
             {confirmRequest()?.confirmLabel}
           </Button>
@@ -260,9 +263,12 @@ function TextPrompt() {
     if (request) setValue(request.initial);
   });
 
+  const secret = createMemo(() => textRequest()?.secret ?? false);
+  const multiline = createMemo(() => textRequest()?.multiline ?? false);
+
   function submit() {
     const trimmed = value().trim();
-    if (trimmed) textRequest()?.resolve(trimmed);
+    if (trimmed) textRequest()?.resolve(secret() || multiline() ? value() : trimmed);
   }
 
   return (
@@ -270,7 +276,7 @@ function TextPrompt() {
       show={textRequest() !== null}
       onHide={() => textRequest()?.resolve(null)}
       title={textRequest()?.title}
-      width={400}
+      width={multiline() ? 600 : 400}
       footer={
         <>
           <Button variant="subtle" onClick={() => textRequest()?.resolve(null)}>Cancel</Button>
@@ -280,18 +286,38 @@ function TextPrompt() {
         </>
       }
     >
-      <form
-        class={styles.Form}
-        onSubmit={event => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <Field label={textRequest()?.label ?? ""}>
-          <Input value={value()} onValue={setValue} autofocus />
-        </Field>
-        <button type="submit" hidden />
-      </form>
+      {/* Made again for each request, so the field takes focus when a waiting one follows. */}
+      <Show when={textRequest()} keyed>
+        {request => (
+          <form
+            class={styles.Form}
+            onSubmit={event => {
+              event.preventDefault();
+              submit();
+            }}
+          >
+            <Field label={request.label}>
+              <Show when={request.multiline} fallback={<Input type={secret() ? "password" : "text"} value={value()} onValue={setValue} autofocus />}>
+                <textarea
+                  ref={element => queueMicrotask(() => element.focus())}
+                  class={styles.Textarea}
+                  rows={12}
+                  value={value()}
+                  spellcheck="true"
+                  onInput={event => setValue(event.currentTarget.value)}
+                  onKeyDown={event => {
+                    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                      event.preventDefault();
+                      submit();
+                    }
+                  }}
+                />
+              </Show>
+            </Field>
+            <button type="submit" hidden />
+          </form>
+        )}
+      </Show>
     </Modal>
   );
 }

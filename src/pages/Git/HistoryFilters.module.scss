@@ -1,0 +1,154 @@
+.Popover {
+  position: fixed;
+  // Under the context menu and the author field's suggestions, which open on top of it.
+  z-index: calc(var(--z-menu) - 1);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-float);
+}
+
+.Head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.Title {
+  flex: 1;
+  color: var(--text-strong);
+  font-size: var(--font-md);
+  font-weight: 600;
+}
+
+.Close {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--control-hover);
+    color: var(--text-strong);
+  }
+}
+
+.Body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.Row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.Label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.Field {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background-color: var(--control);
+  color: var(--text-strong);
+  font-family: inherit;
+  font-size: var(--font-md);
+  color-scheme: dark;
+  transition: var(--transition-colors);
+
+  &::placeholder {
+    color: var(--text-faint);
+  }
+
+  &:hover:not(:focus) {
+    border-color: var(--control-border-hover);
+    background-color: var(--control-hover);
+  }
+
+  &:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+  }
+}
+
+.FieldBox {
+  position: relative;
+  display: flex;
+  align-items: center;
+
+  .Field {
+    padding-right: 30px;
+  }
+}
+
+.FieldClear {
+  all: unset;
+  position: absolute;
+  right: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    background-color: var(--surface-active);
+    color: var(--text-strong);
+  }
+}
+
+.Dates {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.To {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.Option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -4px;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.Note {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+  line-height: 1.4;
+}

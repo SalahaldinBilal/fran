@@ -1,0 +1,101 @@
+.Field {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background-color: var(--control);
+  transition: var(--transition-colors);
+
+  &:hover:not(.Open) {
+    border-color: var(--control-border-hover);
+    background-color: var(--control-hover);
+  }
+
+  &.Open,
+  &:focus-within {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+  }
+}
+
+.Main {
+  all: unset;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 10px;
+  cursor: pointer;
+}
+
+.Icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.Text,
+.Placeholder {
+  overflow: hidden;
+  font-size: var(--font-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Text {
+  color: var(--text-strong);
+}
+
+.Placeholder {
+  color: var(--text-faint);
+}
+
+.Clear {
+  all: unset;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    background-color: var(--surface-active);
+    color: var(--text-strong);
+  }
+}
+
+// Above menus' own popovers, so it can open from inside one.
+.Popover {
+  position: fixed;
+  z-index: var(--z-menu);
+  width: 272px;
+  padding: 6px;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-float);
+}
+
+.Popover .Calendar {
+  border: none;
+  background: none;
+  padding: 2px 4px 6px;
+}
+
+.Footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 2px 0;
+  border-top: 1px solid var(--border);
+}

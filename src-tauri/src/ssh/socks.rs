@@ -15,12 +15,14 @@ use super::SshHandle;
 
 const VERSION: u8 = 5;
 const NO_AUTH: u8 = 0;
+const USER_PASSWORD: u8 = 2;
+const LOGIN_VERSION: u8 = 1;
 const NO_ACCEPTABLE_METHOD: u8 = 0xff;
 const CONNECT: u8 = 1;
 
-const SUCCEEDED: u8 = 0;
+pub const SUCCEEDED: u8 = 0;
 const GENERAL_FAILURE: u8 = 1;
-const CONNECTION_REFUSED: u8 = 5;
+pub const CONNECTION_REFUSED: u8 = 5;
 const COMMAND_NOT_SUPPORTED: u8 = 7;
 const ADDRESS_NOT_SUPPORTED: u8 = 8;
 
@@ -38,6 +40,11 @@ pub async fn reply<S: AsyncWrite + Unpin>(stream: &mut S, code: u8) -> io::Resul
 /// Reads a SOCKS5 greeting and CONNECT request and returns where it wants to go.
 /// Only CONNECT without a login is supported, anything else gets the matching refusal.
 pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> io::Result<(String, u16)> {
+    handshake_with(stream, None).await
+}
+
+/// With `login`, the client has to give that user name and password (RFC 1929), and nothing else is accepted.
+pub async fn handshake_with<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, login: Option<(&str, &str)>) -> io::Result<(String, u16)> {
     let mut head = [0u8; 2];
     stream.read_exact(&mut head).await?;
     if head[0] != VERSION {
@@ -45,11 +52,20 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> io:
     }
     let mut methods = vec![0u8; usize::from(head[1])];
     stream.read_exact(&mut methods).await?;
-    if !methods.contains(&NO_AUTH) {
+    let wanted = if login.is_some() { USER_PASSWORD } else { NO_AUTH };
+    if !methods.contains(&wanted) {
         stream.write_all(&[VERSION, NO_ACCEPTABLE_METHOD]).await?;
         return Err(refused("The client wants a login method this proxy doesn't offer"));
     }
-    stream.write_all(&[VERSION, NO_AUTH]).await?;
+    stream.write_all(&[VERSION, wanted]).await?;
+    if let Some((user, password)) = login {
+        let given = read_login(stream).await?;
+        let matches = given.0.as_bytes() == user.as_bytes() && constant_time_eq(given.1.as_bytes(), password.as_bytes());
+        stream.write_all(&[LOGIN_VERSION, if matches { 0 } else { 1 }]).await?;
+        if !matches {
+            return Err(refused("Wrong login for this proxy"));
+        }
+    }
 
     let mut request = [0u8; 4];
     stream.read_exact(&mut request).await?;
@@ -91,6 +107,25 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> io:
         return Err(refused("Empty host name"));
     }
     Ok((host, u16::from_be_bytes(port)))
+}
+
+async fn read_login<S: AsyncRead + Unpin>(stream: &mut S) -> io::Result<(String, zeroize::Zeroizing<String>)> {
+    let mut version = [0u8; 2];
+    stream.read_exact(&mut version).await?;
+    if version[0] != LOGIN_VERSION {
+        return Err(refused("Not a SOCKS5 login"));
+    }
+    let mut user = vec![0u8; usize::from(version[1])];
+    stream.read_exact(&mut user).await?;
+    let mut length = [0u8; 1];
+    stream.read_exact(&mut length).await?;
+    let mut password = zeroize::Zeroizing::new(vec![0u8; usize::from(length[0])]);
+    stream.read_exact(&mut password).await?;
+    Ok((String::from_utf8_lossy(&user).into_owned(), zeroize::Zeroizing::new(String::from_utf8_lossy(&password).into_owned())))
+}
+
+fn constant_time_eq(one: &[u8], other: &[u8]) -> bool {
+    one.len() == other.len() && one.iter().zip(other).fold(0u8, |difference, (a, b)| difference | (a ^ b)) == 0
 }
 
 /// A SOCKS5 proxy whose connections leave through `direct-tcpip` channels on the SSH connection. Dropping it stops listening.
@@ -180,6 +215,41 @@ mod tests {
     async fn login_methods_are_refused() {
         let (result, answer) = run(&[5, 1, 2]).await;
         assert!(result.is_err());
+        assert_eq!(answer, [5, 0xff]);
+    }
+
+    #[tokio::test]
+    async fn a_proxy_with_a_login_takes_only_that_login() {
+        let login_attempt = |password: &[u8]| {
+            let mut bytes = vec![5, 1, 2, 1, 3];
+            bytes.extend_from_slice(b"git");
+            bytes.push(password.len() as u8);
+            bytes.extend_from_slice(password);
+            bytes.extend_from_slice(&[5, 1, 0, 3, 10]);
+            bytes.extend_from_slice(b"github.com");
+            bytes.extend_from_slice(&443u16.to_be_bytes());
+            bytes
+        };
+        for (password, accepted) in [(&b"a1b2"[..], true), (&b"a1b3"[..], false)] {
+            let (mut client, mut server) = tokio::io::duplex(1024);
+            client.write_all(&login_attempt(password)).await.unwrap();
+            let result = handshake_with(&mut server, Some(("git", "a1b2"))).await;
+            drop(server);
+            let mut answer = Vec::new();
+            client.read_to_end(&mut answer).await.unwrap();
+            assert_eq!(result.is_ok(), accepted);
+            assert_eq!(&answer[..4], [5, 2, 1, if accepted { 0 } else { 1 }]);
+        }
+        let (refused, answer) = {
+            let (mut client, mut server) = tokio::io::duplex(1024);
+            client.write_all(&[5, 1, 0]).await.unwrap();
+            let result = handshake_with(&mut server, Some(("git", "a1b2"))).await;
+            drop(server);
+            let mut answer = Vec::new();
+            client.read_to_end(&mut answer).await.unwrap();
+            (result, answer)
+        };
+        assert!(refused.is_err(), "a client without a login gets nothing");
         assert_eq!(answer, [5, 0xff]);
     }
 

@@ -86,6 +86,8 @@ pub enum SecretOwner {
     Vpn(String),
     /// A named secret (`secrets/`), which any field can use.
     Secret(String),
+    /// A sign-in on a forge like GitHub. Its token is in the `token` slot.
+    ForgeAccount(String),
 }
 
 impl SecretOwner {
@@ -97,6 +99,7 @@ impl SecretOwner {
             Self::Proxy(id) => ("proxy", id),
             Self::Vpn(id) => ("vpn", id),
             Self::Secret(id) => ("secret", id),
+            Self::ForgeAccount(id) => ("forgeAccount", id),
         };
         format!("{kind}:{id}:")
     }
@@ -112,6 +115,7 @@ impl SecretOwner {
             Self::Identity(_) | Self::Proxy(_) | Self::Vpn(_) => slot == PASSWORD_SLOT,
             Self::Key(_) => slot == PASSPHRASE_SLOT,
             Self::Secret(_) => slot == VALUE_SLOT,
+            Self::ForgeAccount(_) => slot == crate::forge::accounts::TOKEN_SLOT,
         }
     }
 

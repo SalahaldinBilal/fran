@@ -1,0 +1,87 @@
+.Calendar {
+  padding: 8px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-sunken);
+}
+
+.Header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.MonthTitle {
+  color: var(--text-strong);
+  font-size: var(--font-md);
+  font-weight: 600;
+}
+
+.Weekdays,
+.Days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.Weekdays span {
+  padding: 4px 0;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  font-weight: 500;
+  text-align: center;
+}
+
+.Day {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    background-color: var(--surface-hover);
+    color: var(--text-strong);
+  }
+
+  &:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+
+  &.Outside {
+    color: var(--text-faint);
+  }
+
+  &.Today {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--text-strong);
+    font-weight: 600;
+  }
+
+  &.SelectedDay {
+    background-color: var(--accent);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%), var(--shadow-control);
+    color: #fff;
+    font-weight: 600;
+  }
+}
+
+.Calendar.ReadOnly .Day {
+  cursor: default;
+
+  &:hover:not(.SelectedDay) {
+    background-color: transparent;
+    color: var(--text);
+  }
+
+  &.Outside:hover:not(.SelectedDay) {
+    color: var(--text-faint);
+  }
+}

@@ -242,6 +242,7 @@ function TabStrip(props: TabStripProps) {
           {item => {
             // The row's key, so it can't change.
             const id = untrack(() => item().id);
+            const closeLabel = createMemo(() => (item().modified ? `Close ${item().label}, which has unsaved changes` : `Close ${item().label}`));
             return (
               <div
                 ref={element => tabElements.set(id, element)}
@@ -319,19 +320,22 @@ function TabStrip(props: TabStripProps) {
                     </span>
                   )}
                 </Show>
-                <Show when={item().modified}>
+                <Show when={item().modified && !item().closable}>
                   <span class={styles.Modified} aria-label="Unsaved changes" />
                 </Show>
                 <Show when={item().closable}>
                   <button
-                    class={styles.Close}
-                    aria-label={`Close ${item().label}`}
+                    class={[styles.Close, { [styles.HasModified]: item().modified ?? false }]}
+                    aria-label={closeLabel()}
                     onClick={event => {
                       event.stopPropagation();
                       props.onClose?.(id, skipsConfirm(event));
                     }}
                   >
-                    <X size={14} />
+                    <Show when={item().modified}>
+                      <span class={styles.Modified} />
+                    </Show>
+                    <X size={14} class={styles.CloseIcon} />
                   </button>
                 </Show>
               </div>

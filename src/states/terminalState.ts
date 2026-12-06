@@ -36,6 +36,8 @@ export type TerminalTab = {
   info: TerminalInfo | null,
   // A snippet marked "Ask first" waiting for its inline confirm.
   pendingSnippet: string | null,
+  // The folder the first shell goes to, like a repository's on that host.
+  startIn: string | null,
 };
 
 // What a mounted pane gives the state so output and notices reach its xterm.
@@ -91,7 +93,7 @@ function useTerminalStateInner() {
     return { status: "connecting", terminalId: null, reason: null, pendingPaste: null };
   }
 
-  function open(hostId: string) {
+  function open(hostId: string, startIn: string | null = null) {
     const host = ssh.host(hostId);
     if (!host) return;
     const id = generateId();
@@ -108,6 +110,7 @@ function useTerminalStateInner() {
         connectionId: null,
         info: null,
         pendingSnippet: null,
+        startIn,
       };
     });
     workspace.addGlobalTab({ id, kind: "terminal" });
@@ -252,6 +255,9 @@ function useTerminalStateInner() {
       return;
     }
 
+    const startIn = fresh ? tab(tabId)?.startIn : null;
+    // A leading space keeps it out of the shell's history where the shell is set up to.
+    if (startIn) send(tabId, paneId, ` cd -- '${startIn.replaceAll("'", "'\\''")}'\r`);
     const startup = fresh ? useSnippetsState.find(ssh.host(opened.hostId)?.startupSnippetId ?? null) : undefined;
     if (startup) pendingStartup.set(paneId, startup.command);
   }

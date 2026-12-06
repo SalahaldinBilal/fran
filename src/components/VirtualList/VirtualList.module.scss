@@ -1,0 +1,68 @@
+.Frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.List {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+  overflow-anchor: none;
+}
+
+.NoNativeBar {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.Canvas {
+  position: relative;
+  width: 100%;
+}
+
+.Row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  contain: strict;
+}
+
+// Lies over the rows. Shown while scrolling, or when the list or the bar itself is hovered.
+.Track {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  opacity: 0;
+  transition: opacity 0.2s ease-out;
+
+  .Frame:hover > &,
+  &.Shown {
+    opacity: 1;
+  }
+}
+
+.Thumb {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  width: 6px;
+  border-radius: 6px;
+  background-color: rgb(255 255 255 / 18%);
+  transition: width 0.12s ease-out, background-color 0.12s ease-out;
+
+  .Track:hover &,
+  .Dragging & {
+    width: 8px;
+    background-color: rgb(255 255 255 / 30%);
+  }
+}

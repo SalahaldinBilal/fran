@@ -1,5 +1,5 @@
 import { Show, createMemo, createSignal, onSettled } from "solid-js";
-import { Database, Shield, SquareTerminal } from "@core/icons";
+import { Database, GitBranch, Shield, SquareTerminal } from "@core/icons";
 import { safeInvoke } from "@core/helpers/safeInvoke";
 import useSettingsState, { Features } from "@core/states/settingsState";
 import useOnboardingState from "@core/states/onboardingState";
@@ -46,6 +46,12 @@ function GeneralSettings() {
           hint="OpenVPN and WireGuard profiles on Home. Connections and hosts that use a VPN keep working with this off."
         >
           <Toggle checked={settings.features.vpn} onChange={on => toggle("vpn", on)} />
+        </SettingRow>
+        <SettingRow
+          name={<span class={styles.IconName}><GitBranch size={14} />Git client</span>}
+          hint="Repositories, changes, commits and branches. Needs git 2.41 or newer."
+        >
+          <Toggle checked={settings.features.git} onChange={on => toggle("git", on)} />
         </SettingRow>
       </SettingGroup>
       <SettingGroup>

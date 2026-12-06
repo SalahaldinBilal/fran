@@ -105,6 +105,8 @@ fn menu_event(app: &AppHandle, id: &str) {
                 let _ = app.emit("tray-vpn", profile_id);
             } else if let Some(rule_id) = id.strip_prefix("forward:") {
                 let _ = app.emit("tray-forward-stop", rule_id);
+            } else if let Some(operation) = id.strip_prefix("git-stop:") {
+                let _ = app.emit("tray-git-stop", operation);
             }
         }
     }

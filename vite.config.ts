@@ -7,6 +7,8 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig({
   plugins: [solid()],
   clearScreen: false,
+  // The syntax worker loads each language as it's needed, which the default format can't.
+  worker: { format: "es" },
   server: {
     warmup: {
       clientFiles: ["./src/**/*.{ts,tsx}", "!./src/**/*.d.ts"],

@@ -1,6 +1,7 @@
 mod activity;
 mod conformance;
 mod docker;
+mod git;
 mod mysql;
 mod postgres;
 mod servers;
@@ -90,6 +91,7 @@ fn main() {
     let (ssh_trials, ssh_lab) = ssh::trials(|name| selected(&args, name), args.list);
     let (vpn_trials, vpn_lab) = vpn::trials(|name| selected(&args, name), args.list);
     let (wireguard_trials, wireguard_lab) = wireguard::trials(|name| selected(&args, name), args.list);
+    let (git_trials, git_lab) = git::trials(|name| selected(&args, name), args.list);
 
     let trials: Vec<Trial> = planned
         .into_iter()
@@ -104,9 +106,11 @@ fn main() {
         .chain(ssh_trials)
         .chain(vpn_trials)
         .chain(wireguard_trials)
+        .chain(git_trials)
         .collect();
 
     let conclusion = libtest_mimic::run(&args, trials);
+    drop(git_lab);
     drop(wireguard_lab);
     drop(vpn_lab);
     drop(ssh_lab);

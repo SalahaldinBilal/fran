@@ -1,0 +1,863 @@
+// Change requests: the list in the side column and the picked one on the right.
+
+.StateIcon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+
+  &.open {
+    color: var(--success);
+  }
+
+  &.draft {
+    color: var(--text-muted);
+  }
+
+  &.closed {
+    color: var(--danger);
+  }
+
+  &.merged {
+    color: var(--merged);
+  }
+}
+
+.StatePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border-radius: 11px;
+  font-size: var(--font-xs);
+  font-weight: 600;
+
+  .StateIcon {
+    color: inherit;
+  }
+
+  &.open {
+    background-color: color-mix(in srgb, var(--success) 18%, transparent);
+    color: var(--success);
+  }
+
+  &.draft {
+    background-color: var(--surface-active);
+    color: var(--text-muted);
+  }
+
+  &.closed {
+    background-color: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  &.merged {
+    background-color: color-mix(in srgb, var(--merged) 18%, transparent);
+    color: var(--merged);
+  }
+}
+
+.ChecksMark {
+  display: inline-flex;
+  align-items: center;
+
+  &.passed {
+    color: var(--success);
+  }
+
+  &.failed {
+    color: var(--danger);
+  }
+
+  &.pending {
+    color: var(--warning);
+  }
+}
+
+.ReviewTag {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  line-height: 16px;
+
+  &.approved {
+    background-color: color-mix(in srgb, var(--success) 16%, transparent);
+    color: var(--success);
+  }
+
+  &.changesRequested {
+    background-color: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  &.required {
+    background-color: color-mix(in srgb, var(--warning) 14%, transparent);
+    color: var(--warning);
+  }
+}
+
+.CheckIcon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--text-faint);
+
+  &.passed {
+    color: var(--success);
+  }
+
+  &.failed {
+    color: var(--danger);
+  }
+
+  &.running,
+  &.queued,
+  &.waiting {
+    color: var(--warning);
+  }
+}
+
+.Spinning {
+  display: inline-flex;
+  animation: request-spin 0.9s linear infinite;
+}
+
+@keyframes request-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.Labels {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.LabelChip {
+  flex-shrink: 0;
+  max-width: 140px;
+  padding: 0 7px;
+  overflow: hidden;
+  border-radius: 9px;
+  color: var(--text-strong);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.DarkText {
+    color: var(--bg);
+  }
+}
+
+// The list
+
+.ListBar {
+  flex-shrink: 0;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.CreateRow {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+}
+
+.ListProblem {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 80%;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  text-align: center;
+
+  svg {
+    flex-shrink: 0;
+    color: var(--danger);
+  }
+}
+
+.RequestRow {
+  gap: 10px;
+}
+
+.RowMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.RowMetaText {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.RowEnd {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+}
+
+.Comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+// The picked one
+
+.Header {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 8px 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.HeaderTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.Title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: var(--font-md);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Number {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.Actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.MergeTip {
+  display: inline-flex;
+}
+
+.HeaderMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.HeaderText {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Branch {
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-soft);
+  color: var(--accent-strong);
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+}
+
+.HeaderStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.Reviewer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px 0 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+
+  &.approved {
+    border-color: color-mix(in srgb, var(--success) 50%, transparent);
+    color: var(--success);
+  }
+
+  &.changesRequested {
+    border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+    color: var(--danger);
+  }
+}
+
+.ConflictNote {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--danger);
+  font-size: var(--font-xs);
+  font-weight: 600;
+}
+
+.PaneTabs {
+  border-top: none;
+}
+
+.Failing {
+  background-color: var(--danger-soft);
+  color: var(--danger);
+}
+
+.PaneBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+// Conversation
+
+.Conversation {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.Timeline {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.Card {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg);
+}
+
+.CardHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 6px 4px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.CardWho {
+  color: var(--text-strong);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.CardWhen {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.CardBody {
+  padding: 10px 12px;
+  user-select: text;
+}
+
+.ReviewEntry {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ReviewBody {
+  margin-left: 28px;
+}
+
+.EventRow {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0 4px 0 6px;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+
+  strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .CardWhen {
+    flex: 0 0 auto;
+  }
+
+  &.approved .EventIcon,
+  &.merged .EventIcon {
+    color: var(--success);
+  }
+
+  &.merged .EventIcon {
+    color: var(--merged);
+  }
+
+  &.changesRequested .EventIcon,
+  &.closed .EventIcon {
+    color: var(--danger);
+  }
+}
+
+.EventIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: var(--surface-active);
+  color: var(--text-muted);
+}
+
+.EventText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.CommitId {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+}
+
+.Composer {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background-color: var(--bg);
+}
+
+.PendingNote {
+  padding: 6px 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-md);
+  background-color: var(--accent-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ComposerText {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  outline: none;
+  background-color: var(--control);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  resize: vertical;
+  transition: var(--transition-colors);
+
+  &:hover {
+    border-color: var(--control-border-hover);
+  }
+
+  &:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+  }
+}
+
+.ComposerActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ComposerHint {
+  flex: 1;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+}
+
+// Files
+
+.FilesLayout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 240px minmax(0, 1fr) 300px;
+  min-height: 0;
+}
+
+.FileComments {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding-left: 6px;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+
+  &.Mine {
+    color: var(--accent-strong);
+  }
+}
+
+.Threads {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+}
+
+.ThreadsHeader {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.PendingCount {
+  color: var(--accent-strong);
+  font-size: var(--font-xs);
+  font-weight: 600;
+}
+
+.ThreadsList {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px;
+  overflow-y: auto;
+}
+
+.ThreadsEmpty {
+  margin: auto;
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+  text-align: center;
+}
+
+.Thread {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg);
+
+  &.PendingThread {
+    border-color: var(--accent-line);
+  }
+
+  &.Resolved {
+    opacity: 0.6;
+  }
+}
+
+.ThreadHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 2px 4px 2px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ThreadWhere {
+  flex: 1;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: 600;
+}
+
+.ThreadTag {
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-active);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  line-height: 16px;
+}
+
+.ThreadComment {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+
+  & + & {
+    border-top: 1px solid var(--border);
+  }
+}
+
+.ThreadAuthor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.ThreadBody {
+  width: 100%;
+  user-select: text;
+}
+
+.ThreadActions {
+  display: flex;
+  gap: 4px;
+  padding: 4px 6px;
+  border-top: 1px solid var(--border);
+
+  &:empty {
+    display: none;
+  }
+}
+
+// Checks
+
+.Checks {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ChecksHeader {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.ChecksList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.CheckGroup {
+  border-bottom: 1px solid var(--border);
+}
+
+.CheckGroupHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  background-color: var(--bg);
+  color: var(--text-strong);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.CheckRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 8px 4px 12px;
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+}
+
+.CheckText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.CheckName {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.CheckMeta {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.LogHeader {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.LogTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.LogText {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  background-color: var(--term-bg);
+  color: var(--term-fg);
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  line-height: 1.5;
+  white-space: pre;
+  user-select: text;
+}
+
+// The create dialog
+
+.TallMessage {
+  min-height: 180px;
+}
+
+.LabelPicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.LabelOption {
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: none;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: var(--transition-colors), opacity var(--duration-fast) var(--ease);
+
+  &:hover {
+    opacity: 0.85;
+  }
+
+  &.Chosen {
+    border-color: var(--accent-line);
+    opacity: 1;
+  }
+}

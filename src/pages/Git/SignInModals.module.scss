@@ -1,0 +1,40 @@
+.Device {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.CodeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.Code {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  user-select: all;
+}
+
+.Waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.Form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.Problem {
+  color: var(--danger);
+  font-size: var(--font-sm);
+}

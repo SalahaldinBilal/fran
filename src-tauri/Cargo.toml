@@ -41,6 +41,7 @@ tokio = { version = "1.54.1", features = ["net", "io-util", "sync", "time", "mac
 async-trait = "0.1.92"
 uuid = { version = "1.28.0", features = ["v4"] }
 dirs = "7.0.0"
+trash = "5.4.0"
 hex = "0.4.3"
 mysql_async = { version = "0.37.1", default-features = false, features = ["default-rustls-ring"] }
 postgres-protocol = "0.6.12"
@@ -71,13 +72,15 @@ tokio-util = "0.7.20"
 tauri-plugin-opener = "2.7.2"
 vpn-proto = { path = "../crates/vpn-proto", features = ["async"] }
 sync-proto = { path = "../crates/sync-proto" }
+git-engine = { path = "../crates/git-engine" }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 futures-util = { version = "0.3", default-features = false }
 smoltcp = { version = "0.14.0", default-features = false, features = ["std", "async", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-udp"] }
-
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = [
     "Foundation",
+    "Foundation_Collections",
+    "Networking_Connectivity",
     "Security_Credentials_UI",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

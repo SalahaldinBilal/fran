@@ -56,6 +56,20 @@
     }
   }
 
+  &.Bare,
+  &.Bare:hover:not(.Focused):not(.Disabled),
+  &.Bare.Focused {
+    height: 100%;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: none;
+  }
+
+  &.Bare.Focused {
+    color: var(--text-muted);
+  }
+
   &.Mono input {
     font-family: var(--font-mono);
     font-size: var(--font-sm);

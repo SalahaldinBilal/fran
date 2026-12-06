@@ -1,0 +1,145 @@
+.Pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.Header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px 4px 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--value-edited);
+  font-size: var(--font-sm);
+}
+
+.Icon {
+  flex-shrink: 0;
+  color: var(--warning);
+}
+
+.Done {
+  flex-shrink: 0;
+  color: var(--success);
+}
+
+.Text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Diff {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.Side {
+  margin-right: 10px;
+  font-weight: 600;
+}
+
+.OursSide {
+  color: var(--accent-strong);
+}
+
+.TheirsSide {
+  color: var(--success);
+}
+
+.BaseSide {
+  color: var(--text-muted);
+}
+
+.Summary {
+  color: var(--text-muted);
+}
+
+.Order {
+  margin-right: 10px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.Fold {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.Writing {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  outline: none;
+  background-color: var(--control);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  resize: vertical;
+
+  &:focus {
+    border-color: var(--accent);
+    box-shadow: var(--focus-ring);
+  }
+}
+
+.Bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.Choice {
+  height: 18px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-raised);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover,
+  &:focus-visible {
+    border-color: var(--control-border-hover);
+    color: var(--text-strong);
+  }
+}
+
+.Picked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  color: #fff;
+
+  &:hover {
+    color: #fff;
+  }
+}

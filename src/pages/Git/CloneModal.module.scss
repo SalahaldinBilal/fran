@@ -1,0 +1,139 @@
+.Form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.Path {
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+
+.Progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ProgressText {
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.Listed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ListedRows {
+  display: flex;
+  overflow-y: auto;
+  flex-direction: column;
+  height: 340px;
+  padding: 4px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+}
+
+.ListedOwner {
+  position: sticky;
+  z-index: 1;
+  top: -4px;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 4px;
+  background-color: var(--surface);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.ListedOwnerKind {
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: 400;
+}
+
+.ListedIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.ListedPrivate {
+  color: var(--warning);
+}
+
+.ListedProblem {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  color: var(--danger);
+  font-size: var(--font-sm);
+}
+
+.ListedRow {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+}
+
+.ListedPicked {
+  background-color: var(--surface-active);
+}
+
+.ListedName {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ListedTag {
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.ListedNote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: auto;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.Problem {
+  color: var(--danger);
+  font-size: var(--font-sm);
+}
+
+.Track {
+  overflow: hidden;
+  height: 4px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-active);
+}
+
+.Bar {
+  display: block;
+  height: 100%;
+  background-color: var(--accent);
+  transition: width .2s ease;
+}

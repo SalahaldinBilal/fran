@@ -3,6 +3,7 @@ use std::fmt::Display;
 use serde::Serialize;
 
 use crate::connections::SecretSlot;
+use crate::git::GitProblem;
 use crate::ssh::{HopPosition, HostKeyInfo};
 
 #[derive(Debug, Clone, Serialize)]
@@ -37,6 +38,9 @@ pub enum ErrorDetail {
     SyncCodeRequired,
     /// The user stopped a VPN that was still connecting or turning on.
     VpnStopped,
+    /// A forge account's token is missing here or no longer accepted.
+    ForgeSignedOut { account: String },
+    Git { problem: GitProblem },
     #[serde(rename_all = "camelCase")]
     Database {
         code: Option<u16>,

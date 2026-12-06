@@ -1,0 +1,158 @@
+.ImageDiff {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background-color: var(--bg-sunken);
+}
+
+.Center {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+%checkers {
+  background-color: var(--surface);
+  background-image: conic-gradient(var(--surface-active) 25%, transparent 0 50%, var(--surface-active) 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
+
+.TwoUp {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+
+  > .Side + .Side {
+    border-left: 1px solid var(--border);
+  }
+}
+
+.Side {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.SideStage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 20px;
+}
+
+.Picture {
+  @extend %checkers;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  outline: 1px solid var(--border-strong);
+}
+
+.Old {
+  outline-color: var(--diff-removed-mark);
+}
+
+.New {
+  outline-color: var(--diff-added-mark);
+}
+
+.Caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 32px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.LabelOld,
+.LabelNew {
+  font-weight: 600;
+}
+
+.LabelOld {
+  color: var(--danger);
+}
+
+.LabelNew {
+  color: var(--success);
+}
+
+.Layered {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.Stage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  margin: 20px;
+}
+
+.Frame {
+  @extend %checkers;
+  position: relative;
+  flex-shrink: 0;
+  outline: 1px solid var(--border-strong);
+}
+
+.Dark {
+  background: black;
+}
+
+.Swipe {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.Layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+}
+
+.Difference {
+  mix-blend-mode: difference;
+}
+
+.Handle {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 2px;
+  margin-left: -1px;
+  background-color: var(--accent);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 40%);
+  pointer-events: none;
+}
+
+.Footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  height: 36px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+}
+
+.Slider {
+  width: 180px;
+  accent-color: var(--accent);
+}

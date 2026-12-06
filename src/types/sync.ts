@@ -13,7 +13,9 @@ export type SyncCategory =
   | "settings"
   | "secrets"
   | "passwords"
-  | "privateKeys";
+  | "privateKeys"
+  | "repositories"
+  | "gitAccounts";
 
 // "local" is "Don't sync" on a category and "Keep on this computer" on an item or group.
 export type SyncTarget =

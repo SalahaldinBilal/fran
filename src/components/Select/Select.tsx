@@ -39,12 +39,15 @@ function Select<T>(props: SelectProps<T>) {
     if (props.disabled) return;
 
     const rect = control.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom - MENU_MARGIN;
-    const upwards = spaceBelow < Math.min(MENU_MAX_HEIGHT, 160) && rect.top > spaceBelow;
+    const spaceBelow = window.innerHeight - rect.bottom - MENU_MARGIN * 2;
+    const spaceAbove = rect.top - MENU_MARGIN * 2;
+    const upwards = spaceBelow < Math.min(MENU_MAX_HEIGHT, 160) && spaceAbove > spaceBelow;
 
     setMenuStyle({
       left: `${rect.left}px`,
       "min-width": `${rect.width}px`,
+      // Scrolls inside instead of running off the window.
+      "max-height": `${Math.min(MENU_MAX_HEIGHT, upwards ? spaceAbove : spaceBelow)}px`,
       ...(upwards
         ? { bottom: `${window.innerHeight - rect.top + MENU_MARGIN}px` }
         : { top: `${rect.bottom + MENU_MARGIN}px` }),

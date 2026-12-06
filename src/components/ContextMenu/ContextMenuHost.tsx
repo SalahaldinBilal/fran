@@ -2,7 +2,7 @@ import styles from "./ContextMenu.module.scss";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Dynamic, Portal } from "@solidjs/web";
 import { ChevronRight } from "@core/icons";
-import useContextMenuState, { MenuAction, MenuItem, isSeparator } from "@core/states/contextMenuState";
+import useContextMenuState, { MenuAction, MenuItem, isDisabled, isSeparator } from "@core/states/contextMenuState";
 import { Position } from "@core/types";
 import { clickOutside } from "@core/directives/clickOutside";
 
@@ -39,7 +39,7 @@ function MenuList(props: MenuListProps) {
   function hover(index: number, item: MenuAction, element: HTMLElement) {
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {
-      if (!item.children || item.disabled) {
+      if (!item.children || isDisabled(item)) {
         setOpenChild(null);
         return;
       }
@@ -66,7 +66,7 @@ function MenuList(props: MenuListProps) {
                     [styles.Open]: openChild()?.index === index(),
                   }]}
                   role="menuitem"
-                  disabled={entry().disabled}
+                  disabled={isDisabled(entry())}
                   onMouseDown={event => event.preventDefault()}
                   onMouseEnter={event => hover(index(), entry(), event.currentTarget)}
                   onClick={event => {

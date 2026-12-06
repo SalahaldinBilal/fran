@@ -256,6 +256,27 @@
   width: 320px;
 }
 
+.EditorForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.KeyRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+
+  > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+
+  > button {
+    flex-shrink: 0;
+  }
+}
+
 .FormActions {
   display: flex;
   align-items: center;

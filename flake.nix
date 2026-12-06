@@ -78,6 +78,23 @@
           }
         );
 
+        gitArgs =
+          commonArgs
+          // {
+            pname = "fran-git";
+            cargoExtraArgs = "--locked -p git-helper";
+            nativeBuildInputs = [];
+            buildInputs = [];
+          };
+
+        fran-git = craneLib.buildPackage (
+          gitArgs
+          // {
+            cargoArtifacts = craneLib.buildDepsOnly gitArgs;
+            doCheck = false;
+          }
+        );
+
         fran = craneLib.buildPackage (
           commonArgs
           // {
@@ -99,6 +116,7 @@
 
               install -Dm644 src-tauri/linux/com.fran.app.policy $out/share/polkit-1/actions/com.fran.app.policy
               install -Dm755 ${fran-vpn}/bin/fran-vpn $out/bin/fran-vpn
+              install -Dm755 ${fran-git}/bin/fran-git $out/bin/fran-git
             '';
             meta = {
               description = "A desktop client for databases, SSH and VPNs";

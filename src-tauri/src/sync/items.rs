@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use super::state::Category;
 use crate::connections::{ConnectionProfile, ConnectionStore, PRESHARED_KEY_SLOT, PRIVATE_KEY_SLOT, TLS_KEY_SLOT};
 use crate::error::{AppError, AppResult};
+use crate::forge::accounts::{AccountStore, ForgeAccount, GitProfile};
+use crate::git_store::{GitLocalStore, Repository, RepositoryStore, forget_local};
 use crate::saved_queries::{SavedQuery, SavedQueryStore};
 use crate::secrets::{NamedSecret, SecretsStore};
 use crate::settings::SettingsStore;
@@ -33,17 +35,24 @@ pub const SECRET: &str = "secret";
 pub const VAULT: &str = "vault";
 /// The order of a list and its groups, `order:<list>`. One item per list, so a reorder doesn't touch every item.
 pub const ORDER: &str = "order";
+pub const REPOSITORY: &str = "repository";
+pub const FORGE_ACCOUNT: &str = "forgeAccount";
+pub const GIT_PROFILE: &str = "gitProfile";
+/// A setting added after 0.4.1, which deletes `setting:` items it doesn't know the next time its settings change.
+pub const PREF: &str = "pref";
 
 const ORDER_CONNECTIONS: &str = "connections";
 const ORDER_SSH_HOSTS: &str = "sshHosts";
 const ORDER_VPN: &str = "vpn";
+const ORDER_REPOSITORIES: &str = "repositories";
+const PREFS: [&str; 1] = ["git"];
 
 /// Vault entries that belong to an item. Fran's own keys (logs, clouds, sync) have other prefixes and never leave.
-const VAULT_OWNERS: [&str; 6] = [CONNECTION, IDENTITY, KEY, PROXY, VPN, SECRET];
+const VAULT_OWNERS: [&str; 7] = [CONNECTION, IDENTITY, KEY, PROXY, VPN, SECRET, FORGE_ACCOUNT];
 
-/// Settings that describe this computer or this install, not the user's taste.
-const LOCAL_SETTINGS: [&str; 5] = ["features", "homeLayout", "onboardingVersion", "recentConnections", "trayNoticeShown"];
-const LOCAL_SETTING_PARTS: [(&str, &str); 2] = [("vpn", "program"), ("vpn", "systemWith")];
+/// Settings that describe this computer or this install, not the user's taste. `git` syncs as `pref:git` instead.
+const LOCAL_SETTINGS: [&str; 7] = ["features", "git", "homeLayout", "onboardingVersion", "recentConnections", "repositoriesPanelAdded", "trayNoticeShown"];
+const LOCAL_SETTING_PARTS: [(&str, &str); 3] = [("git", "cloneFolder"), ("vpn", "program"), ("vpn", "systemWith")];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
@@ -90,14 +99,18 @@ pub fn category_of(key: &str) -> Option<Category> {
         SNIPPET => Category::Snippets,
         KNOWN_HOST => Category::KnownHosts,
         SETTING => Category::Settings,
+        PREF if PREFS.contains(&id) => Category::Settings,
         SECRET => Category::Secrets,
         VAULT => vault_category(id),
+        REPOSITORY => Category::Repositories,
+        FORGE_ACCOUNT | GIT_PROFILE => Category::GitAccounts,
         // Built and applied by the engine from sync.json, see `shared_routes`.
-        "routes" if id == "categories" => Category::Settings,
+        "routes" if id == "categories" || id == "git" => Category::Settings,
         ORDER => match id {
             ORDER_CONNECTIONS => Category::Connections,
             ORDER_SSH_HOSTS => Category::SshHosts,
             ORDER_VPN => Category::VpnProfiles,
+            ORDER_REPOSITORIES => Category::Repositories,
             _ => return None,
         },
         _ => return None,
@@ -214,6 +227,18 @@ pub fn references(item: &Item) -> Vec<String> {
         }
         FORWARD => optional(content, "hostId", SSH_HOST, &mut found),
         SAVED_QUERY => optional(content, "connectionId", CONNECTION, &mut found),
+        REPOSITORY => {
+            optional(content, "account", FORGE_ACCOUNT, &mut found);
+            optional(content, "profile", GIT_PROFILE, &mut found);
+            if let Some(through) = content.get("connectThrough") {
+                match through.get("kind").and_then(Value::as_str) {
+                    Some("sshHost") => optional(through, "id", SSH_HOST, &mut found),
+                    Some("vpn") => optional(through, "id", VPN, &mut found),
+                    _ => {}
+                }
+            }
+        }
+        GIT_PROFILE => optional(content, "signingKey", KEY, &mut found),
         _ => {}
     }
     if let Some(refs) = content.get("secretRefs").and_then(Value::as_object) {
@@ -233,6 +258,10 @@ pub struct Stores {
     pub snippets: Arc<SnippetStore>,
     pub known_hosts: Arc<KnownHosts>,
     pub settings: Arc<SettingsStore>,
+    pub repositories: Arc<RepositoryStore>,
+    /// Never synced. Only kept in step when a repository is removed or merged with another.
+    pub git_local: Arc<GitLocalStore>,
+    pub accounts: Arc<AccountStore>,
     pub vault: Arc<Vault>,
 }
 
@@ -324,9 +353,29 @@ impl Stores {
             }
         }
 
+        let repositories = self.repositories.read(Clone::clone)?;
+        let order = Order { ids: repositories.repositories.iter().map(|repository| repository.id.clone()).collect(), groups: repositories.group_order.clone() };
+        found.add(ORDER, ORDER_REPOSITORIES, None, "Order of repositories", &order)?;
+        for repository in &repositories.repositories {
+            found.add(REPOSITORY, &repository.id, repository.group.as_deref(), &repository.name, repository)?;
+        }
+
+        let accounts = self.accounts.read(Clone::clone)?;
+        for account in &accounts.accounts {
+            found.add(FORGE_ACCOUNT, &account.id, None, &format!("{} on {}", account.login, account.host), account)?;
+        }
+        for profile in &accounts.profiles {
+            found.add(GIT_PROFILE, &profile.id, None, &format!("{} <{}>", profile.author_name, profile.email), profile)?;
+        }
+
         if let Some(Value::Object(settings)) = self.settings.read(|file| file.settings.clone())? {
-            for (name, value) in settings.into_iter().filter(|(name, _)| !local_setting(name)) {
-                found.add(SETTING, &name, None, &name, &without_local_parts(&name, value))?;
+            for (name, value) in settings.iter().filter(|(name, _)| !local_setting(name)) {
+                found.add(SETTING, name, None, name, &without_local_parts(name, value.clone()))?;
+            }
+            for name in PREFS {
+                if let Some(value) = settings.get(name) {
+                    found.add(PREF, name, None, name, &without_local_parts(name, value.clone()))?;
+                }
             }
         }
 
@@ -451,8 +500,33 @@ impl Stores {
                     Ok(())
                 })
             }
-            SETTING => {
-                if local_setting(id) {
+            REPOSITORY => {
+                let mut repository: Repository = parsed(content)?;
+                repository.id = id.to_string();
+                self.repositories.update(|file| {
+                    replace_or_push(&mut file.repositories, repository, |existing| existing.id == id);
+                    Ok(())
+                })
+            }
+            FORGE_ACCOUNT => {
+                let mut account: ForgeAccount = parsed(content)?;
+                account.id = id.to_string();
+                account.host = account.host.trim().to_lowercase();
+                self.accounts.update(|file| {
+                    replace_or_push(&mut file.accounts, account, |existing| existing.id == id);
+                    Ok(())
+                })
+            }
+            GIT_PROFILE => {
+                let mut profile: GitProfile = parsed(content)?;
+                profile.id = id.to_string();
+                self.accounts.update(|file| {
+                    replace_or_push(&mut file.profiles, profile, |existing| existing.id == id);
+                    Ok(())
+                })
+            }
+            SETTING | PREF => {
+                if kind == SETTING && local_setting(id) {
                     return Ok(());
                 }
                 self.settings.update(|file| {
@@ -487,6 +561,11 @@ impl Stores {
                     }),
                     ORDER_VPN => self.vpn.update(|file| {
                         sort_by_order(&mut file.profiles, &order.ids, |profile| profile.id.as_str());
+                        file.group_order = merged_groups(order.groups, &file.group_order);
+                        Ok(())
+                    }),
+                    ORDER_REPOSITORIES => self.repositories.update(|file| {
+                        sort_by_order(&mut file.repositories, &order.ids, |repository| repository.id.as_str());
                         file.group_order = merged_groups(order.groups, &file.group_order);
                         Ok(())
                     }),
@@ -551,6 +630,25 @@ impl Stores {
                 }
                 Ok(())
             })?,
+            REPOSITORY => {
+                self.repositories.update(|file| {
+                    file.repositories.retain(|repository| repository.id != id);
+                    Ok(())
+                })?;
+                // Only Fran's record of it goes. The folder stays on this computer as it was.
+                self.git_local.update(|file| {
+                    forget_local(file, id);
+                    Ok(())
+                })?;
+            }
+            FORGE_ACCOUNT => self.accounts.update(|file| {
+                file.accounts.retain(|account| account.id != id);
+                Ok(())
+            })?,
+            GIT_PROFILE => self.accounts.update(|file| {
+                file.profiles.retain(|profile| profile.id != id);
+                Ok(())
+            })?,
             VAULT => {
                 if syncable_vault_id(id) {
                     self.vault.remove(id)?;
@@ -564,6 +662,83 @@ impl Stores {
             self.vault.remove_prefix(&format!("{kind}:{id}:"))?;
         }
         Ok(())
+    }
+}
+
+fn reshaped<T: Serialize + DeserializeOwned>(content: &Value) -> Option<Value> {
+    serde_json::to_value(serde_json::from_value::<T>(content.clone()).ok()?).ok()
+}
+
+/// An item as this version would store it and send it back. None for kinds that are kept whole.
+fn as_stored(key: &str, content: &Value) -> Option<Value> {
+    let (kind, _) = key.split_once(':')?;
+    match kind {
+        CONNECTION => reshaped::<ConnectionProfile>(content),
+        SSH_HOST => reshaped::<SshHost>(content),
+        IDENTITY => reshaped::<Identity>(content),
+        KEY => reshaped::<KeyMeta>(content),
+        PROXY => reshaped::<Proxy>(content),
+        FORWARD => reshaped::<ForwardRule>(content),
+        VPN => reshaped::<VpnProfile>(content),
+        SAVED_QUERY => reshaped::<SavedQuery>(content),
+        SNIPPET => reshaped::<Snippet>(content),
+        KNOWN_HOST => reshaped::<HostKeyInfo>(content),
+        SECRET => reshaped::<NamedSecret>(content),
+        REPOSITORY => reshaped::<Repository>(content),
+        FORGE_ACCOUNT => reshaped::<ForgeAccount>(content),
+        GIT_PROFILE => reshaped::<GitProfile>(content),
+        _ => None,
+    }
+}
+
+fn dropped(sent: &Value, kept: &Value) -> Option<Value> {
+    match (sent, kept) {
+        (Value::Object(sent), Value::Object(kept)) => {
+            let mut parts = serde_json::Map::new();
+            for (name, value) in sent {
+                let part = match kept.get(name) {
+                    None => (!value.is_null()).then(|| value.clone()),
+                    Some(kept) => dropped(value, kept),
+                };
+                if let Some(part) = part {
+                    parts.insert(name.clone(), part);
+                }
+            }
+            (!parts.is_empty()).then_some(Value::Object(parts))
+        }
+        // Lists are only followed while they line up, since an element can't be told apart from its neighbours.
+        (Value::Array(sent), Value::Array(kept)) if sent.len() == kept.len() => {
+            let parts: Vec<Value> = sent.iter().zip(kept).map(|(sent, kept)| dropped(sent, kept).unwrap_or(Value::Null)).collect();
+            parts.iter().any(|part| !part.is_null()).then_some(Value::Array(parts))
+        }
+        _ => None,
+    }
+}
+
+/// The parts of an item from a newer Fran that this version would drop when storing it.
+pub fn unknown_parts(key: &str, content: &Value) -> Option<Value> {
+    dropped(content, &as_stored(key, content)?)
+}
+
+/// Puts back parts `unknown_parts` found, wherever the item doesn't already have them.
+pub fn with_unknown(content: &mut Value, unknown: &Value) {
+    match (content, unknown) {
+        (Value::Object(content), Value::Object(unknown)) => {
+            for (name, part) in unknown {
+                match content.get_mut(name) {
+                    Some(existing) => with_unknown(existing, part),
+                    None => {
+                        content.insert(name.clone(), part.clone());
+                    }
+                }
+            }
+        }
+        (Value::Array(content), Value::Array(unknown)) if content.len() == unknown.len() => {
+            for (item, part) in content.iter_mut().zip(unknown).filter(|(_, part)| !part.is_null()) {
+                with_unknown(item, part);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -644,5 +819,28 @@ mod tests {
             content: json!({ "auth": { "kind": "key", "keyId": "k1" } }),
         };
         assert_eq!(references(&identity), ["key:k1"]);
+
+        let repository = |through: Value| Item {
+            key: "repository:r1".into(),
+            category: Category::Repositories,
+            group: None,
+            owner: None,
+            pinned: None,
+            label: "app".into(),
+            content: json!({ "account": "a1", "profile": "p1", "connectThrough": through }),
+        };
+        assert_eq!(references(&repository(json!({ "kind": "sshHost", "id": "h1" }))), ["forgeAccount:a1", "gitProfile:p1", "sshHost:h1"]);
+        assert_eq!(references(&repository(json!({ "kind": "vpn", "id": "v1" }))), ["forgeAccount:a1", "gitProfile:p1", "vpn:v1"]);
+
+        let profile = Item {
+            key: "gitProfile:p1".into(),
+            category: Category::GitAccounts,
+            group: None,
+            owner: None,
+            pinned: None,
+            label: "Me <me@work.example>".into(),
+            content: json!({ "authorName": "Me", "email": "me@work.example", "signingKey": "k1" }),
+        };
+        assert_eq!(references(&profile), ["key:k1"]);
     }
 }

@@ -1,0 +1,17 @@
+[package]
+name = "git-helper"
+version = "0.1.0"
+description = "The program git calls back into for passwords, credentials and edits, and its protocol with Fran"
+license = "GPL-3.0-or-later"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "fran-git"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+zeroize = { version = "1.9.1", features = ["serde"] }
+tokio = { version = "1.54.1", features = ["rt", "io-util", "io-std", "net", "time", "macros"] }

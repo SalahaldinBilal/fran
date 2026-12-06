@@ -12,6 +12,7 @@ Details live next to the code, in CLAUDE.md files that load when you work in tha
 - `src-tauri/src/db/CLAUDE.md`: drivers, sessions and contexts, generated SQL and DDL
 - `src-tauri/src/ssh/CLAUDE.md`: SSH logins, host keys, routes, terminals, forwards, SFTP
 - `src-tauri/src/agent/CLAUDE.md`: the MCP server for agents
+- `crates/git-engine/CLAUDE.md`: running git, status, reads, the file watcher, speed limits
 - `src/CLAUDE.md`: frontend state, UI rules, Home, settings, editor, row editing
 - `server/CLAUDE.md`: the sync server, its database rules and tests
 - `.github/CLAUDE.md`: the release pipeline
@@ -22,6 +23,7 @@ Details live next to the code, in CLAUDE.md files that load when you work in tha
 - `npm run dev` runs the frontend alone (Tauri APIs unavailable)
 - `npm run tauri build` makes a release bundle
 - The repo is a Cargo workspace: `src-tauri` (the app), `crates/vpn-proto` (frames shared with the VPN worker) and `crates/vpn-worker` (the `fran-vpn` sidecar, the only crate that builds OpenVPN 3). `target/` and `Cargo.lock` are at the root.
+- `crates/git-engine` (runs git, no Tauri) and `crates/git-helper` (the `fran-git` sidecar and its protocol) are in the workspace too. `cargo build -p git-helper` builds the sidecar.
 - `crates/sync-proto` (API types shared with the sync server) is in the workspace too. `server/` (the sync server) is not: it has its own `Cargo.lock` and `target/`, so its cargo commands run from `server/`.
 - `cargo check` / `cargo test` compile or test the Rust side, `cargo build -p vpn-worker` builds the sidecar into the same `target/` folder, where the app finds it in dev. The e2e tests are in `src-tauri/CLAUDE.md`.
 

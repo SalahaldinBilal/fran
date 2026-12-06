@@ -1,0 +1,439 @@
+.Frame {
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+// Over the scrollbar's track. Clicks go through to the scrollbar.
+.Ruler {
+  position: absolute;
+  top: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.RulerMark {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  height: 3px;
+  border-radius: 1px;
+  background-color: var(--warning);
+}
+
+.RulerDone {
+  background-color: var(--success);
+}
+
+.Viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  outline: none;
+  background-color: var(--bg);
+  color: var(--syntax-text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-variant-ligatures: none;
+}
+
+.Canvas {
+  position: relative;
+}
+
+// Stays on screen while the canvas scrolls. Its rows are moved instead, once they're loaded.
+.Screen {
+  position: sticky;
+  top: 0;
+  left: 0;
+  height: 0;
+}
+
+// Stays in place while the canvas scrolls sideways. The text moves instead, so the line numbers don't.
+.Body {
+  position: sticky;
+  left: 0;
+  height: 0;
+}
+
+.Row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: 100%;
+  background-color: var(--bg);
+  contain: strict;
+}
+
+.Split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.Half {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+
+  & + & {
+    border-left: 1px solid var(--border);
+  }
+}
+
+.Numbers {
+  display: flex;
+  flex: none;
+  color: var(--text-faint);
+  line-height: 20px;
+  cursor: default;
+
+  &.Added {
+    background-color: var(--diff-added-gutter);
+    color: var(--text-muted);
+  }
+
+  &.Removed {
+    background-color: var(--diff-removed-gutter);
+    color: var(--text-muted);
+  }
+
+  &.Moved {
+    background-color: var(--diff-moved-gutter);
+    box-shadow: inset 2px 0 0 var(--diff-moved-edge);
+  }
+}
+
+.Number {
+  box-sizing: content-box;
+  flex: none;
+  padding-right: 8px;
+  text-align: right;
+}
+
+.Sign {
+  flex: none;
+  width: 2ch;
+  text-align: center;
+}
+
+.Pickable {
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--accent-soft);
+    color: var(--text-strong);
+  }
+}
+
+// Left out of the commit: the change's own gutter color goes, so the lines that are in stand out.
+.Numbers.LeftOut {
+  background-color: transparent;
+  color: var(--text-faint);
+}
+
+.Picked.Picked {
+  background-color: var(--accent);
+  color: #fff;
+}
+
+.Code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  cursor: text;
+
+  &.Added {
+    background-color: var(--diff-added);
+  }
+
+  &.Removed {
+    background-color: var(--diff-removed);
+  }
+
+  &.Moved {
+    background-color: var(--diff-moved);
+  }
+}
+
+.Text {
+  width: max-content;
+  min-width: 100%;
+  padding: 0 8px;
+}
+
+.Block {
+  height: 20px;
+  line-height: 20px;
+  white-space: pre;
+}
+
+.Added .Mark {
+  border-radius: 2px;
+  background-color: var(--diff-added-mark);
+}
+
+.Removed .Mark {
+  border-radius: 2px;
+  background-color: var(--diff-removed-mark);
+}
+
+.Block .Odd {
+  border-radius: 2px;
+  background-color: var(--value-match);
+  color: var(--warning);
+}
+
+// The padding fills the line's height, so selected lines touch.
+.Block .Selected.Selected {
+  padding: 3px 0;
+  border-radius: 0;
+  background-color: rgb(74 134 240 / 42%);
+}
+
+.Note {
+  color: var(--text-faint);
+  font-style: italic;
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+}
+
+.Nothing {
+  flex: 1;
+  background-color: var(--bg-sunken);
+}
+
+.Gap {
+  display: flex;
+  grid-column: 1 / -1;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 8px;
+  background-color: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+}
+
+.GapButtons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.GapButton {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    background-color: var(--surface-active);
+    color: var(--text-strong);
+  }
+}
+
+.GapText {
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--text-strong);
+  }
+}
+
+.Heading {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.PickButton {
+  position: absolute;
+  top: 1px;
+  right: 10px;
+  height: 18px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-raised);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+  line-height: 16px;
+  opacity: 0;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  .Row:hover > &,
+  &:focus-visible {
+    opacity: 1;
+  }
+
+  &:hover {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+}
+
+.ConflictOurs .Code,
+.ConflictOurs .Numbers {
+  background-color: var(--accent-soft);
+}
+
+.ConflictOurs .Numbers {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ConflictTheirs .Code,
+.ConflictTheirs .Numbers {
+  background-color: var(--value-new);
+}
+
+.ConflictTheirs .Numbers {
+  box-shadow: inset 3px 0 0 var(--success);
+}
+
+.ConflictBase .Code,
+.ConflictBase .Numbers {
+  background-color: var(--surface-raised);
+}
+
+.ConflictMarker .Code,
+.ConflictMarker .Numbers {
+  background-color: var(--value-edited);
+  color: var(--text-muted);
+}
+
+.ConflictBase .Text {
+  color: var(--text-muted);
+}
+
+.ConflictOurs .Mark {
+  border-radius: 2px;
+  background-color: rgb(74 134 240 / 38%);
+}
+
+.ConflictTheirs .Mark {
+  border-radius: 2px;
+  background-color: var(--diff-added-mark);
+}
+
+.ConflictLabel {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  background-color: var(--value-edited);
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
+.ConflictLeft .Code,
+.ConflictLeft .Numbers,
+.ConflictLeft .ConflictLabel {
+  opacity: 0.4;
+}
+
+.ConflictLeft .Text {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-muted);
+}
+
+.ConflictBar {
+  position: absolute;
+  top: 1px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-sans);
+}
+
+.Keyword {
+  color: var(--syntax-keyword);
+}
+
+.Control {
+  color: var(--syntax-control);
+}
+
+.String {
+  color: var(--syntax-string);
+}
+
+.Escape {
+  color: var(--syntax-escape);
+}
+
+.Regexp {
+  color: var(--syntax-regexp);
+}
+
+.NumberToken {
+  color: var(--syntax-number);
+}
+
+.Comment {
+  color: var(--syntax-comment);
+}
+
+.Function {
+  color: var(--syntax-function);
+}
+
+.Type {
+  color: var(--syntax-type);
+}
+
+.Variable,
+.Property {
+  color: var(--syntax-variable);
+}
+
+.Constant {
+  color: var(--syntax-constant);
+}
+
+.Tag {
+  color: var(--syntax-tag);
+}
+
+.Meta {
+  color: var(--syntax-keyword);
+}
+
+.Link {
+  color: var(--syntax-link);
+  text-decoration: underline;
+}
+
+.Invalid {
+  color: var(--danger);
+}

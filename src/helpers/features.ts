@@ -13,6 +13,7 @@ const FEATURE_NAMES: Record<keyof Features, string> = {
   database: "database client",
   ssh: "SSH client",
   vpn: "VPN client",
+  git: "git client",
 };
 
 export function featureOn(feature: Feature): boolean {
@@ -27,6 +28,8 @@ export function tabFeature(tab: GlobalTab): Feature {
     case "terminal":
     case "sftp":
       return "ssh";
+    case "git":
+      return "git";
     default:
       return "any";
   }
@@ -34,7 +37,7 @@ export function tabFeature(tab: GlobalTab): Feature {
 
 // False when nothing changed, because both would be off or the user kept the tabs open.
 export async function setFeatures(next: Features, extra: Partial<AppSettings> = {}): Promise<boolean> {
-  if (!next.database && !next.ssh && !next.vpn) {
+  if (!next.database && !next.ssh && !next.vpn && !next.git) {
     useToastState.pushToast("Keep at least one of them on");
     return false;
   }
@@ -67,11 +70,12 @@ export async function setFeatures(next: Features, extra: Partial<AppSettings> = 
   if (!next.database && useAgentState.config.enabled) await useAgentState.update({ enabled: false });
   // Own tunnels keep working for connections and hosts that use them, like SSH hosts stay for DB tunnels.
   if (stoppingVpns > 0) await useVpnState.stopSystems();
-  // A layout arranged by hand doesn't have the VPN panel yet, so turning the VPN client on adds it.
-  const layout = useSettingsState.settings.homeLayout;
-  const homeLayout = next.vpn && !current.vpn && layout && !panelsIn(layout).includes("vpn")
-    ? { homeLayout: addPanel(JSON.parse(JSON.stringify(layout)), "vpn") }
-    : {};
-  await useSettingsState.update({ ...extra, ...homeLayout, features: { ...next } });
+  // A layout arranged by hand may not have the part's panel, so turning the VPN or git client on adds it.
+  let layout = useSettingsState.settings.homeLayout ? JSON.parse(JSON.stringify(useSettingsState.settings.homeLayout)) : null;
+  const panels: [keyof Features, string][] = [["vpn", "vpn"], ["git", "repositories"]];
+  for (const [feature, panel] of panels) {
+    if (next[feature] && !current[feature] && layout && !panelsIn(layout).includes(panel)) layout = addPanel(layout, panel);
+  }
+  await useSettingsState.update({ ...extra, homeLayout: layout, features: { ...next } });
   return true;
 }

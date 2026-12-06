@@ -113,7 +113,7 @@ async fn serves_tools_over_http() {
         events.clone(),
         dir.0.clone(),
         Arc::new(ConnectionStore::load(dir.0.join("connections.json"))),
-        Arc::new(Vault::new(dir.0.join("secrets.vault"))),
+        Arc::new(Vault::new(dir.0.join("secrets.vault"), crate::vault::MAIN_KEYCHAIN_SERVICE)),
         Arc::new(KnownHosts::load(dir.0.join("known_hosts.json"))),
         Arc::new(SshStore::load(dir.0.join("ssh.json"))),
     ));

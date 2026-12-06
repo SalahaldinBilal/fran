@@ -1,5 +1,5 @@
 import styles from "./Toasts.module.scss";
-import { For, Match, Switch } from "solid-js";
+import { For, Match, Show, Switch } from "solid-js";
 import { CircleAlert, CircleCheck, Info, X } from "@core/icons";
 import useToastState from "@core/states/toastState";
 
@@ -18,6 +18,19 @@ function Toasts() {
               </Switch>
             </span>
             <span class={styles.Message}>{toast.message}</span>
+            <Show when={toast.action}>
+              {action => (
+                <button
+                  class={styles.Action}
+                  onClick={() => {
+                    dismissToast(toast.id);
+                    action().run();
+                  }}
+                >
+                  {action().label}
+                </button>
+              )}
+            </Show>
             <button class={styles.Close} onClick={() => dismissToast(toast.id)} aria-label="Dismiss">
               <X size={14} />
             </button>

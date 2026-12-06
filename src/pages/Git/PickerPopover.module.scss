@@ -1,0 +1,290 @@
+// The same dimming as a modal's, from under the toolbar down.
+.Backdrop {
+  position: fixed;
+  z-index: calc(var(--z-menu) - 2);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background-color: rgb(4 5 7 / 55%);
+}
+
+.Popover {
+  position: fixed;
+  // Under the context menu, which a row's right-click opens on top of it.
+  z-index: calc(var(--z-menu) - 1);
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-float);
+  animation: picker-in var(--duration) var(--ease);
+
+  // Hangs from the toolbar button it belongs to, at the button's width, down to the bottom of the window.
+  &.Panel {
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    animation: none;
+
+    .List {
+      flex: 1;
+    }
+  }
+}
+
+.Top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.Search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background-color: var(--control);
+  color: var(--text-faint);
+  transition: var(--transition-colors);
+
+  &:focus-within {
+    border-color: var(--accent-line);
+    box-shadow: var(--focus-ring);
+  }
+}
+
+.SearchInput {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  outline: none;
+
+  &::placeholder {
+    color: var(--text-faint);
+  }
+}
+
+.List {
+  min-height: 0;
+  padding: 4px 0;
+  box-sizing: content-box;
+}
+
+// Like the clone dialog's owners: the name, then what it is in a lighter tone.
+.GroupTitle {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 100%;
+  min-width: 0;
+  padding: 0 12px 5px;
+  color: var(--text);
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.GroupName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.GroupKind {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: 400;
+}
+
+.Item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  margin: 0 4px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--font-sm);
+  cursor: pointer;
+
+  &.Highlighted {
+    background-color: var(--surface-active);
+  }
+}
+
+.Icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  color: var(--text-muted);
+
+  [aria-selected="true"] > & {
+    color: var(--accent-strong);
+  }
+
+  &.IconStrong {
+    color: var(--warning);
+  }
+}
+
+.Faint {
+  color: var(--text-faint);
+}
+
+.Expander,
+.ExpanderSpace {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 16px;
+  margin-right: -6px;
+}
+
+.Expander {
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+
+  svg {
+    transition: transform var(--duration) var(--ease);
+  }
+
+  &:hover {
+    background-color: var(--surface-hover);
+    color: var(--text);
+  }
+}
+
+.ExpanderOpen svg {
+  transform: rotate(90deg);
+}
+
+// Only as wide as the name, so a badge sits right after it and the hint and dot go to the end.
+.Label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Badge {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--text-faint);
+}
+
+.Hint,
+.Dot {
+  margin-left: auto;
+}
+
+.Hint + .Dot {
+  margin-left: 0;
+}
+
+.Hint {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--warning);
+}
+
+.Roomy {
+  .Item {
+    font-size: var(--font-md);
+  }
+
+  .Icon {
+    width: 16px;
+  }
+
+  .GroupTitle {
+    font-size: var(--font-md);
+  }
+}
+
+.Empty {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 64px;
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+}
+
+.Actions {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+}
+
+.Action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+
+  svg {
+    color: var(--text-muted);
+  }
+
+  &:hover {
+    background-color: var(--surface-active);
+  }
+}
+
+@keyframes picker-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
