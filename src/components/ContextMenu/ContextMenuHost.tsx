@@ -13,6 +13,8 @@ type MenuListProps = {
   anchor: Position,
   // Where a submenu goes if it doesn't fit on the right: the parent item's left edge.
   flipX?: number,
+  // The anchor is the menu's middle, not its left edge.
+  centered?: boolean,
 };
 
 function MenuList(props: MenuListProps) {
@@ -27,7 +29,7 @@ function MenuList(props: MenuListProps) {
   function place(element: HTMLElement) {
     queueMicrotask(() => {
       const { offsetWidth: width, offsetHeight: height } = element;
-      let x = props.anchor.x;
+      let x = props.centered ? props.anchor.x - width / 2 : props.anchor.x;
       if (x + width > window.innerWidth - EDGE_MARGIN) {
         x = props.flipX !== undefined ? props.flipX - width : window.innerWidth - width - EDGE_MARGIN;
       }
@@ -132,7 +134,7 @@ function ContextMenuHost() {
             ref={clickOutside(closeContextMenu)}
             onContextMenu={event => event.preventDefault()}
           >
-            <MenuList items={current.items} anchor={current.position} />
+            <MenuList items={current.items} anchor={current.position} centered={current.centered} />
           </div>
         </Portal>
       )}

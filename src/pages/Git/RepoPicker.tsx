@@ -16,10 +16,12 @@ import { repositoryMenuItems } from "./repositoryMenu";
 const MENU_GAP = 4;
 const RECENT_SHOWN = 5;
 
-// Opens a menu right under the element, wherever on it the click landed.
-export function openMenuBelow(element: HTMLElement, items: MenuItem[]) {
+// Opens a menu right under the element, wherever on it the click landed. `centered` lines up their middles, and `below`
+// is what the menu goes under when that's lower, like the panel the element sits in.
+export function openMenuBelow(element: HTMLElement, items: MenuItem[], centered = false, below: HTMLElement | null = null) {
   const rect = element.getBoundingClientRect();
-  useContextMenuState.openMenuAt({ x: rect.left, y: rect.bottom + MENU_GAP }, items);
+  const bottom = Math.max(rect.bottom, below?.getBoundingClientRect().bottom ?? 0);
+  useContextMenuState.openMenuAt({ x: centered ? rect.left + rect.width / 2 : rect.left, y: bottom + MENU_GAP }, items, centered);
 }
 
 function RepoPicker(props: { tabId: string }) {

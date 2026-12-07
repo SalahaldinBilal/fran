@@ -45,13 +45,13 @@ const ORDER_CONNECTIONS: &str = "connections";
 const ORDER_SSH_HOSTS: &str = "sshHosts";
 const ORDER_VPN: &str = "vpn";
 const ORDER_REPOSITORIES: &str = "repositories";
-const PREFS: [&str; 1] = ["git"];
+const PREFS: [&str; 2] = ["git", "compactTitleBar"];
 
 /// Vault entries that belong to an item. Fran's own keys (logs, clouds, sync) have other prefixes and never leave.
 const VAULT_OWNERS: [&str; 7] = [CONNECTION, IDENTITY, KEY, PROXY, VPN, SECRET, FORGE_ACCOUNT];
 
-/// Settings that describe this computer or this install, not the user's taste. `git` syncs as `pref:git` instead.
-const LOCAL_SETTINGS: [&str; 7] = ["features", "git", "homeLayout", "onboardingVersion", "recentConnections", "repositoriesPanelAdded", "trayNoticeShown"];
+/// Settings that describe this computer or this install, not the user's taste. `PREFS` sync as `pref:<name>` instead.
+const LOCAL_SETTINGS: [&str; 8] = ["compactTitleBar", "features", "git", "homeLayout", "onboardingVersion", "recentConnections", "repositoriesPanelAdded", "trayNoticeShown"];
 const LOCAL_SETTING_PARTS: [(&str, &str); 3] = [("git", "cloneFolder"), ("vpn", "program"), ("vpn", "systemWith")];
 
 #[derive(Debug, Clone, PartialEq)]

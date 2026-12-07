@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A compact title bar, on by default: the buttons at the top right become one, showing counts like VPNs on or changes waiting. Turn it off in Settings > General.
 - History marks the commits your next push will send.
 
 ### Changed

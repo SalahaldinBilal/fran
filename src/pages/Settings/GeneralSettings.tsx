@@ -55,6 +55,9 @@ function GeneralSettings() {
         </SettingRow>
       </SettingGroup>
       <SettingGroup>
+        <SettingRow name="Compact title bar" hint="Puts the buttons at the top right behind one button.">
+          <Toggle checked={settings.compactTitleBar} onChange={compactTitleBar => void useSettingsState.update({ compactTitleBar })} />
+        </SettingRow>
         <SettingRow name="Keep running in the tray when the window is closed" hint={trayHint()} hintError={trayMissing()}>
           <Toggle
             checked={settings.keepInTray}

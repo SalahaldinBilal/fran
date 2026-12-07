@@ -1,0 +1,164 @@
+.Button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover,
+  &.Open {
+    background-color: var(--surface-hover);
+    color: var(--text);
+  }
+
+  > svg {
+    flex-shrink: 0;
+  }
+}
+
+// A part's icon and its count, colored by how it's doing.
+.Chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px 0 5px;
+  border-radius: 9px;
+  font-size: var(--font-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+
+  &:not(:has(span)) {
+    padding: 0 5px;
+  }
+}
+
+.good {
+  --tone: var(--success);
+}
+
+.warn {
+  --tone: var(--warning);
+}
+
+.bad {
+  --tone: var(--danger);
+}
+
+.Chip {
+  background-color: rgb(from var(--tone) r g b / 16%);
+  color: var(--tone);
+}
+
+.Popover {
+  position: fixed;
+  z-index: var(--z-menu);
+  display: grid;
+  grid-template-columns: repeat(3, 68px);
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-float);
+  animation: drop-in var(--duration) var(--ease);
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+.Tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 9px 4px 8px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  > svg {
+    color: var(--text-muted);
+  }
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+
+  &.Active {
+    background-color: var(--surface-active);
+
+    > svg {
+      color: var(--accent);
+    }
+  }
+}
+
+// Where the count pill goes, for a state without a count.
+.Dot {
+  position: absolute;
+  top: 7px;
+  right: 15px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--tone);
+  box-shadow: 0 0 0 2px var(--surface-raised);
+}
+
+// A wide, low chevron at the bottom of a tile that opens a menu.
+.Opens {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 16px;
+  height: 6px;
+  transform: translateX(-50%);
+  fill: none;
+  stroke: var(--text-faint);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  .Tile:hover & {
+    stroke: var(--text-muted);
+  }
+}
+
+// The same badge the full title bar puts on the VPN button.
+.Pill {
+  position: absolute;
+  top: 3px;
+  right: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background-color: var(--tone);
+  box-shadow: 0 0 0 2px var(--surface-raised);
+  color: var(--chrome);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}

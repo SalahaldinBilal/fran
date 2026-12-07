@@ -14,6 +14,7 @@ import { startTray } from "./helpers/tray";
 import LockScreen from "./components/LockScreen/LockScreen";
 import useLockState from "./states/lockState";
 import TabStrip, { TabStripItem } from "./components/TabStrip/TabStrip";
+import TitleBarMenu, { TitleBarPart } from "./components/TitleBarMenu/TitleBarMenu";
 import { sessionTransactionFlag } from "./helpers/transactions";
 import Button from "./components/Button/Button";
 import Toasts from "./components/Toasts/Toasts";
@@ -41,6 +42,7 @@ import TerminalPage from "./pages/Terminal/Terminal";
 import SftpPage from "./pages/Sftp/Sftp";
 import useSftpState from "./states/sftpState";
 import GitPage from "./pages/Git/Git";
+import { openMenuBelow } from "./pages/Git/RepoPicker";
 import useGitState from "./states/gitState";
 import SnippetEditor from "./components/SnippetEditor/SnippetEditor";
 import ForwardRuleEditor from "./components/ForwardRuleEditor/ForwardRuleEditor";
@@ -88,6 +90,8 @@ const SYNC_TOOLTIPS: Record<OverallSync, string> = {
   error: "Sync failed",
 };
 
+const SYNC_NOTES: Record<OverallSync, string> = { off: "Not set up", waiting: "Starting", syncing: "Syncing", upToDate: "Up to date", error: "Failed" };
+
 function App() {
   const workspace = useWorkspaceState;
   const agent = useAgentState;
@@ -108,9 +112,11 @@ function App() {
   const syncTooltip = createMemo(() => SYNC_TOOLTIPS[useSyncState.overall()]);
   const syncButtonClass = createMemo(() => (useSyncState.overall() === "error" ? `${styles.AgentsButton} ${styles.SyncFailed}` : styles.AgentsButton));
 
+  // Centered under the button or tile that was clicked, not at the mouse, and below the compact title bar's panel.
   function openVpnMenu(event: MouseEvent) {
     const profiles = useVpnState.file.profiles;
-    openContextMenu(event, profiles.length === 0
+    const clicked = event.currentTarget as HTMLElement;
+    openMenuBelow(clicked, profiles.length === 0
       ? [{ label: "No VPNs yet", disabled: true }]
       : profiles.map(profile => {
         const on = useVpnState.onComputer(profile.id);
@@ -122,7 +128,7 @@ function App() {
           hint: turning ? "Turning on, click to stop" : on ? (backend ? `On ${backend}` : "On for this computer") : "Off",
           onSelect: event => void setVpnOnComputer(profile, !on, skipsConfirm(event)),
         };
-      }));
+      }), true, clicked.closest<HTMLElement>("[data-title-bar-panel]"));
   }
 
   const tabItems = createMemo<TabStripItem[]>(() =>
@@ -238,6 +244,134 @@ function App() {
     workspace.openAgents();
   }
 
+  // Every button on its own, when the compact title bar is off.
+  function FullActions() {
+    return (
+      <>
+        <Show when={useLockState.enabled()}>
+          <Button icon size="sm" tooltip="Lock Fran" onClick={() => void useLockState.lock()}>
+            <Lock size={15} />
+          </Button>
+        </Show>
+        <Button
+          icon
+          size="sm"
+          class={syncButtonClass()}
+          active={workspace.store.activeGlobalTabId === SYNC_TAB_ID}
+          tooltip={syncTooltip()}
+          onClick={workspace.openSync}
+        >
+          <Dynamic component={syncIcon()} size={16} />
+        </Button>
+        <Button
+          icon
+          size="sm"
+          active={workspace.store.activeGlobalTabId === SECRETS_TAB_ID}
+          tooltip="Secrets"
+          onClick={workspace.openSecrets}
+        >
+          <KeyRound size={16} />
+        </Button>
+        <Show when={gitOn()}>
+          <Button icon size="sm" tooltip={gitTooltip()} onClick={() => void (gitActive() ? useGitState.openNewGitTab() : useGitState.openGit())} ref={watchGitButton}>
+            <GitBranch size={16} />
+          </Button>
+        </Show>
+        <Show when={vpnOn()}>
+          <Button
+            icon
+            size="sm"
+            class={vpnButtonClass()}
+            tooltip={vpnTooltip()}
+            onClick={openVpnMenu}
+          >
+            <Shield size={16} />
+            <Show when={vpnsOnComputer() > 0}>
+              <span class={styles.VpnCount}>{vpnsOnComputer()}</span>
+            </Show>
+          </Button>
+        </Show>
+        <Show when={databaseOn()}>
+          <Button
+            icon
+            size="sm"
+            class={styles.AgentsButton}
+            active={workspace.store.activeGlobalTabId === AGENTS_TAB_ID}
+            tooltip={agentsTooltip()}
+            onClick={openAgents}
+          >
+            <Bot size={16} />
+            <Show when={agent.status().running}>
+              <span class={styles.Live} />
+            </Show>
+            <Show when={pendingChanges() > 0}>
+              <span class={styles.Pending}>{pendingChanges()}</span>
+            </Show>
+          </Button>
+        </Show>
+        <Button
+          icon
+          size="sm"
+          active={workspace.store.activeGlobalTabId === SETTINGS_TAB_ID}
+          tooltip="Settings"
+          onClick={() => workspace.openSettings()}
+        >
+          <Settings size={16} />
+        </Button>
+      </>
+    );
+  }
+
+  const titleBarParts = createMemo<TitleBarPart[]>(() => {
+    const active = workspace.store.activeGlobalTabId;
+    const sync = useSyncState.overall();
+    const vpns = vpnsOnComputer();
+    const waiting = pendingChanges();
+    const parts: TitleBarPart[] = [
+      {
+        id: "sync",
+        label: "Sync",
+        icon: syncIcon(),
+        note: SYNC_NOTES[sync],
+        badge: sync === "error" ? { text: "!", tone: "bad" } : null,
+        active: active === SYNC_TAB_ID,
+        onSelect: () => workspace.openSync(),
+      },
+      { id: "secrets", label: "Secrets", icon: KeyRound, active: active === SECRETS_TAB_ID, onSelect: () => workspace.openSecrets() },
+    ];
+    if (gitOn()) {
+      parts.push({ id: "git", label: "Git", icon: GitBranch, onSelect: () => void (gitActive() ? useGitState.openNewGitTab() : useGitState.openGit()) });
+    }
+    if (vpnOn()) {
+      parts.push({
+        id: "vpn",
+        label: "VPN",
+        icon: Shield,
+        note: vpns > 0 ? `${vpns} on` : "Off",
+        badge: vpns > 0 ? { text: String(vpns), tone: "good" } : null,
+        opensMenu: true,
+        onSelect: openVpnMenu,
+      });
+    }
+    if (databaseOn()) {
+      const connected = new Set(agent.sessions.map(session => session.agent)).size;
+      const server = agent.status();
+      parts.push({
+        id: "agents",
+        label: "Agents",
+        icon: Bot,
+        note: waiting > 0 ? `${waiting} waiting` : connected > 0 ? `${connected} connected` : server.running ? "Server running" : server.error ? "Server couldn't start" : "Server off",
+        badge: waiting > 0 ? { text: String(waiting), tone: "warn" } : connected > 0 ? { text: String(connected), tone: "good" } : null,
+        dot: server.running ? "good" : server.error ? "bad" : null,
+        active: active === AGENTS_TAB_ID,
+        onSelect: openAgents,
+      });
+    }
+    if (useLockState.enabled()) parts.push({ id: "lock", label: "Lock", icon: Lock, onSelect: () => void useLockState.lock() });
+    parts.push({ id: "settings", label: "Settings", icon: Settings, active: active === SETTINGS_TAB_ID, onSelect: () => workspace.openSettings() });
+    return parts;
+  });
+
   function startApp() {
     // Two frames so the first paint is done before the window swaps in, otherwise it shows blank.
     requestAnimationFrame(() => requestAnimationFrame(() => safeInvoke("show_main_window")));
@@ -288,76 +422,9 @@ function App() {
         trailing={
           <>
             <div class={[styles.Actions, { [styles.Locked]: useModalState.anyOpen() }]}>
-              <Show when={useLockState.enabled()}>
-                <Button icon size="sm" tooltip="Lock Fran" onClick={() => void useLockState.lock()}>
-                  <Lock size={15} />
-                </Button>
+              <Show when={useSettingsState.settings.compactTitleBar} fallback={<FullActions />}>
+                <TitleBarMenu parts={titleBarParts()} />
               </Show>
-              <Button
-                icon
-                size="sm"
-                class={syncButtonClass()}
-                active={workspace.store.activeGlobalTabId === SYNC_TAB_ID}
-                tooltip={syncTooltip()}
-                onClick={workspace.openSync}
-              >
-                <Dynamic component={syncIcon()} size={16} />
-              </Button>
-              <Button
-                icon
-                size="sm"
-                active={workspace.store.activeGlobalTabId === SECRETS_TAB_ID}
-                tooltip="Secrets"
-                onClick={workspace.openSecrets}
-              >
-                <KeyRound size={16} />
-              </Button>
-              <Show when={gitOn()}>
-                <Button icon size="sm" tooltip={gitTooltip()} onClick={() => void (gitActive() ? useGitState.openNewGitTab() : useGitState.openGit())} ref={watchGitButton}>
-                  <GitBranch size={16} />
-                </Button>
-              </Show>
-              <Show when={vpnOn()}>
-                <Button
-                  icon
-                  size="sm"
-                  class={vpnButtonClass()}
-                  tooltip={vpnTooltip()}
-                  onClick={openVpnMenu}
-                >
-                  <Shield size={16} />
-                  <Show when={vpnsOnComputer() > 0}>
-                    <span class={styles.VpnCount}>{vpnsOnComputer()}</span>
-                  </Show>
-                </Button>
-              </Show>
-              <Show when={databaseOn()}>
-                <Button
-                  icon
-                  size="sm"
-                  class={styles.AgentsButton}
-                  active={workspace.store.activeGlobalTabId === AGENTS_TAB_ID}
-                  tooltip={agentsTooltip()}
-                  onClick={openAgents}
-                >
-                  <Bot size={16} />
-                  <Show when={agent.status().running}>
-                    <span class={styles.Live} />
-                  </Show>
-                  <Show when={pendingChanges() > 0}>
-                    <span class={styles.Pending}>{pendingChanges()}</span>
-                  </Show>
-                </Button>
-              </Show>
-              <Button
-                icon
-                size="sm"
-                active={workspace.store.activeGlobalTabId === SETTINGS_TAB_ID}
-                tooltip="Settings"
-                onClick={() => workspace.openSettings()}
-              >
-                <Settings size={16} />
-              </Button>
             </div>
             <Show when={!IS_MAC}>
               <WindowControls />

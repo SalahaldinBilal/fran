@@ -162,6 +162,8 @@ export type AppSettings = {
   trayNoticeShown: boolean,
   // The identity of the cloud new secrets start in. Empty is this computer.
   newSecretsStoredIn: string,
+  // The title bar's buttons as one, which shows counts for what's going on and opens a grid of them all.
+  compactTitleBar: boolean,
 };
 
 export type RecentKind = "database" | "ssh" | "git";
@@ -228,6 +230,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   keepInTray: true,
   trayNoticeShown: false,
   newSecretsStoredIn: "",
+  compactTitleBar: true,
 };
 
 function oneOf<T>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -360,6 +363,7 @@ function fromStored(stored: unknown): AppSettings {
     keepInTray: typeof values.keepInTray === "boolean" ? values.keepInTray : DEFAULT_SETTINGS.keepInTray,
     trayNoticeShown: typeof values.trayNoticeShown === "boolean" ? values.trayNoticeShown : DEFAULT_SETTINGS.trayNoticeShown,
     newSecretsStoredIn: typeof values.newSecretsStoredIn === "string" ? values.newSecretsStoredIn : DEFAULT_SETTINGS.newSecretsStoredIn,
+    compactTitleBar: typeof values.compactTitleBar === "boolean" ? values.compactTitleBar : DEFAULT_SETTINGS.compactTitleBar,
   };
 }
 
