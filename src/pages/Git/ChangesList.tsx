@@ -57,6 +57,16 @@ function keyOf(row: ListRow): string {
   return row.row === "folder" ? folderKey(row.path) : fileKey(row.path);
 }
 
+// Added and removed lines, each only when there are some.
+function Lines(props: { lines: LineCounts }) {
+  return (
+    <span class={styles.Lines}>
+      <Show when={props.lines.added > 0}><span class={styles.LinesAdded}>+{props.lines.added}</span></Show>
+      <Show when={props.lines.removed > 0}><span class={styles.LinesRemoved}>-{props.lines.removed}</span></Show>
+    </span>
+  );
+}
+
 // Ctrl+click, Cmd+click on macOS.
 function addsToPick(event: MouseEvent | KeyboardEvent): boolean {
   return IS_MAC ? event.metaKey : event.ctrlKey;
@@ -72,9 +82,9 @@ function ChangesList(props: { tabId: string }) {
   const filter = createMemo(() => tab()?.filter ?? "");
   const order = createMemo(() => git.changesOrder());
   const inTree = createMemo(() => git.changesView() === "tree");
-  const collapsed = createMemo(() => tab()?.collapsed ?? []);
+  const opened = createMemo(() => tab()?.opened ?? []);
   const orderLabel = createMemo(() => ORDERS.find(option => option.value === order())?.label ?? "Path");
-  const cacheKey = createMemo(() => `${status()?.version ?? 0}|${filter()}|${order()}|${tab()?.edits ?? 0}|${tab()?.picks ?? 0}|${inTree() ? collapsed().join("\n") : "-"}`);
+  const cacheKey = createMemo(() => `${status()?.version ?? 0}|${filter()}|${order()}|${tab()?.edits ?? 0}|${tab()?.picks ?? 0}|${inTree() ? opened().join("\n") : "-"}`);
   const [cache, writeCache] = createStore<Cache>(emptyCache());
   const [scroll, setScroll] = createSignal<VirtualScroll | null>(null, { ownedWrite: true });
   // Pages asked for under `askedKey`. Rows from before stay on screen until theirs arrive, so the list never blanks.
@@ -161,7 +171,7 @@ function ChangesList(props: { tabId: string }) {
       count,
       filter: untrack(filter) || null,
       order: untrack(order),
-      tree: untrack(() => (inTree() ? [...collapsed()] : null)),
+      tree: untrack(() => (inTree() ? [...opened()] : null)),
     });
   }
 
@@ -174,7 +184,9 @@ function ChangesList(props: { tabId: string }) {
       if (!page || askedKey !== key) return;
       putPage(key, page, chunk * CHUNK);
       const paths = page.rows.filter(row => row.row === "file").map(row => row.path);
-      void loadCounts(key, checkout, paths);
+      const folders = page.rows.filter(row => row.row === "folder").map(row => row.path);
+      void loadCounts(key, paths, () => safeInvoke("git_status_counts", { checkout, section: "all", paths }));
+      void loadCounts(key, folders.map(folderKey), () => safeInvoke("git_folder_counts", { checkout, folders }));
     } catch {
       if (askedKey === key) asked.delete(chunk);
     }
@@ -198,16 +210,17 @@ function ChangesList(props: { tabId: string }) {
     });
   }
 
-  async function loadCounts(key: string, checkout: string, paths: string[]) {
-    if (paths.length === 0) return;
-    const counts = await safeInvoke("git_status_counts", { checkout, section: "all", paths }).catch(() => null);
+  // Kept by a file's path, or a folder's `folderKey`, since a folded untracked folder is a file ending with "/" too.
+  async function loadCounts(key: string, keys: string[], ask: () => Promise<(LineCounts | null)[]>) {
+    if (keys.length === 0) return;
+    const counts = await ask().catch(() => null);
     if (!counts || askedKey !== key) return;
     writeCache(state => {
-      paths.forEach((path, offset) => {
-        const kept = state.counts[path];
+      keys.forEach((at, offset) => {
+        const kept = state.counts[at];
         const fresh = counts[offset];
         if (kept && fresh) Object.assign(kept, fresh);
-        else state.counts[path] = fresh;
+        else state.counts[at] = fresh;
       });
     });
   }
@@ -533,20 +546,14 @@ function ChangesList(props: { tabId: string }) {
             {original => <span class={[styles.Folder, styles.Original]}>from {original()}</span>}
           </Show>
         </span>
-        <Show when={counts()}>
-          {lines => (
-            <span class={styles.Lines}>
-              <Show when={lines().added > 0}><span class={styles.LinesAdded}>+{lines().added}</span></Show>
-              <Show when={lines().removed > 0}><span class={styles.LinesRemoved}>-{lines().removed}</span></Show>
-            </span>
-          )}
-        </Show>
+        <Show when={counts()}>{lines => <Lines lines={lines()} />}</Show>
       </div>
     );
   }
 
   function folderRow(index: number, row: () => FolderListRow) {
     const picked = createMemo(() => Boolean(tab()?.picked[folderKey(row().path)]));
+    const counts = createMemo(() => cache.counts[folderKey(row().path)]);
     const checkLabel = createMemo(() => (row().included === "all" ? "Leave the folder out of the commit" : "Put the folder in the commit"));
     const twistyLabel = createMemo(() => (row().open ? "Close" : "Open"));
     // Where the shown name starts in the whole path, for marking what the filter matched.
@@ -581,7 +588,8 @@ function ChangesList(props: { tabId: string }) {
         <span ref={fullTextTooltip(() => row().path)} class={styles.Path}>
           <Highlight text={row().name} matched={row().path} offset={nameAt()} query={filter()} />
         </span>
-        <span class={styles.FolderCount}>{row().files}</span>
+        <Show when={counts()}>{lines => <Lines lines={lines()} />}</Show>
+        <span class={styles.FolderCount} ref={tooltip(() => plural(row().files, "changed file"))}>{row().files}</span>
       </div>
     );
   }
@@ -641,14 +649,7 @@ function ChangesList(props: { tabId: string }) {
         <div class={styles.AllRow}>
           <CheckBox state={allState()} label={allLabel()} onToggle={toggleAll} />
           <span class={styles.AllText}>{heading()}</span>
-          <Show when={shownTotals()}>
-            {lines => (
-              <span class={styles.Lines}>
-                <Show when={lines().added > 0}><span class={styles.LinesAdded}>+{lines().added}</span></Show>
-                <Show when={lines().removed > 0}><span class={styles.LinesRemoved}>-{lines().removed}</span></Show>
-              </span>
-            )}
-          </Show>
+          <Show when={shownTotals()}>{lines => <Lines lines={lines()} />}</Show>
           <Show when={working()} fallback={<Show when={pickedNote()}>{note => <span class={styles.PickedNote}>{note()}</span>}</Show>}>
             {label => (
               <span class={styles.SectionWorking}>

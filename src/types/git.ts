@@ -219,8 +219,8 @@ export type GitEvent =
   // `polled` when the folder sends no change events at all, like one in WSL.
   | { kind: "watchLimited", polled: boolean };
 
-// `closed` is the folders closed in the changes tree the last time.
-export type OpenedCheckout = { id: string, root: string, status: StatusSummary, closed: string[] };
+// `open` is the folders open in the changes tree the last time. Every other folder starts closed.
+export type OpenedCheckout = { id: string, root: string, status: StatusSummary, open: string[] };
 
 export type GitRemote = { name: string, url: string };
 

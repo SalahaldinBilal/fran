@@ -79,8 +79,8 @@ export type GitTab = {
   // The row the arrow keys move from, and where a Shift+click range starts.
   focus: string | null,
   anchor: string | null,
-  // Folders closed in the tree, ending with "/".
-  collapsed: string[],
+  // Folders open in the tree, ending with "/". Every other folder is closed.
+  opened: string[],
   filter: string,
   summary: string,
   description: string,
@@ -251,7 +251,7 @@ function emptyTab(id: string, repositoryId: string | null): GitTab {
     pickedCount: 0,
     focus: null,
     anchor: null,
-    collapsed: [],
+    opened: [],
     filter: "",
     summary: "",
     description: "",
@@ -752,7 +752,7 @@ function useGitStateInner() {
         state.checkout = opened.id;
         state.root = opened.root;
         state.status = opened.status;
-        state.collapsed = opened.closed;
+        state.opened = opened.open;
         state.opening = false;
       });
       setLastOpened(repositoryId);
@@ -2669,12 +2669,12 @@ function useGitStateInner() {
   // picked anymore.
   function toggleFolder(tabId: string, path: string) {
     setTab(tabId, state => {
-      const at = state.collapsed.indexOf(path);
-      if (at >= 0) {
-        state.collapsed.splice(at, 1);
+      const at = state.opened.indexOf(path);
+      if (at < 0) {
+        state.opened.push(path);
         return;
       }
-      state.collapsed.push(path);
+      state.opened.splice(at, 1);
       const inside = (key: string) => key !== folderKey(path) && key.slice(2).startsWith(path);
       const keys = Object.keys(state.picked);
       const focusInside = state.focus !== null && inside(state.focus);
@@ -2685,8 +2685,8 @@ function useGitStateInner() {
     });
     const current = tab(tabId);
     if (!current?.repositoryId) return;
-    const folders = [...current.collapsed];
-    void safeInvoke("git_set_closed_folders", { repository: current.repositoryId, inside: current.inside, folders }).catch(pushError);
+    const folders = [...current.opened];
+    void safeInvoke("git_set_open_folders", { repository: current.repositoryId, inside: current.inside, folders }).catch(pushError);
   }
 
   // Several picked rows or a folder would be hidden by the filter, so only a lone file stays picked.

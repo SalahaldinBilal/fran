@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Repository groups can be closed by clicking their title, in the repository picker, Home's Repositories panel and the Add repositories dialog.
 - The pull and push counts only show on the push button now, and no longer make it wider when they appear.
+- In the folder view of changes, folders start closed, opening one doesn't open the folders inside it, and each folder shows the added and removed lines of everything under it.
+- Diffs only mark lines as added or removed. Moved lines aren't marked anymore.
 
 ### Fixed
 

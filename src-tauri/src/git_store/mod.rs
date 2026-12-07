@@ -90,8 +90,9 @@ pub struct GitLocalFile {
     pub repository_editors: HashMap<String, String>,
     /// Repositories whose slow status shouldn't offer git's speed-ups again.
     pub speedups_declined: Vec<String>,
-    /// Folders closed in the changes tree, by repository id, or `<id>|<folder>` for a worktree or submodule.
-    pub closed_folders: HashMap<String, Vec<String>>,
+    /// Folders open in the changes tree, every other one is closed. By repository id, or `<id>|<folder>` for a worktree
+    /// or submodule.
+    pub open_folders: HashMap<String, Vec<String>>,
     /// Tags deleted here that the remote still had, by repository id, taken off it with the next push.
     pub tag_deletions: HashMap<String, Vec<String>>,
     /// Tags whose changes stay on this computer, never pushed or deleted on the remote, by repository id.
@@ -112,8 +113,8 @@ pub struct SavedReview {
     pub comments: Vec<crate::forge::changes::LineComment>,
 }
 
-/// The key `closed_folders` keeps a checkout's folders under.
-pub fn closed_key(repository: &str, inside: Option<&str>) -> String {
+/// The key a checkout's open folders and checked files are kept under.
+pub fn checkout_key(repository: &str, inside: Option<&str>) -> String {
     inside.map_or_else(|| repository.to_string(), |inside| format!("{repository}|{inside}"))
 }
 
@@ -127,7 +128,7 @@ impl Default for GitLocalFile {
             custom_editors: Vec::new(),
             repository_editors: HashMap::new(),
             speedups_declined: Vec::new(),
-            closed_folders: HashMap::new(),
+            open_folders: HashMap::new(),
             tag_deletions: HashMap::new(),
             local_tags: HashMap::new(),
             terminal: None,
@@ -354,7 +355,7 @@ pub async fn git_set_auto_fetch(repositories: State<'_, Arc<RepositoryStore>>, i
 pub fn forget_local(file: &mut GitLocalFile, id: &str) {
     file.paths.remove(id);
     let inside = format!("{id}|");
-    file.closed_folders.retain(|key, _| key != id && !key.starts_with(&inside));
+    file.open_folders.retain(|key, _| key != id && !key.starts_with(&inside));
     file.tag_deletions.remove(id);
     file.local_tags.remove(id);
     file.repository_editors.remove(id);
@@ -378,10 +379,10 @@ pub fn move_local(file: &mut GitLocalFile, from: &str, to: &str) {
     moved(&mut file.repository_editors, from, to);
     moved(&mut file.repository_terminals, from, to);
     let inside = format!("{from}|");
-    let closed: Vec<String> = file.closed_folders.keys().filter(|key| *key == from || key.starts_with(&inside)).cloned().collect();
-    for key in closed {
+    let kept: Vec<String> = file.open_folders.keys().filter(|key| *key == from || key.starts_with(&inside)).cloned().collect();
+    for key in kept {
         let renamed = format!("{to}{}", &key[from.len()..]);
-        moved(&mut file.closed_folders, &key, &renamed);
+        moved(&mut file.open_folders, &key, &renamed);
     }
     for declined in file.speedups_declined.iter_mut().filter(|declined| *declined == from) {
         *declined = to.to_string();

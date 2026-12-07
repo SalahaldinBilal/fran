@@ -30,7 +30,7 @@ use tauri::ipc::{Channel, Response};
 use super::manager::{GitEvent, GitManager, OpenRepo, StatusSummary};
 use super::tree::{Node, Tree, TreeKey};
 use crate::error::{AppError, AppResult};
-use crate::git_store::{GitLocalStore, RepositoryStore, closed_key, note_remotes, path_of};
+use crate::git_store::{GitLocalStore, RepositoryStore, checkout_key, note_remotes, path_of};
 
 /// Sent along with a diff that was just opened, so the first screen needs no second call.
 const FIRST_ROWS: u32 = 200;
@@ -44,8 +44,8 @@ pub struct OpenedCheckout {
     id: String,
     root: String,
     status: StatusSummary,
-    /// Folders closed in the changes tree the last time.
-    closed: Vec<String>,
+    /// Folders open in the changes tree the last time.
+    open: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -206,11 +206,18 @@ pub struct StatusPage {
     rows: Vec<ListRow>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct LineCounts {
     added: u32,
     removed: u32,
+}
+
+impl LineCounts {
+    fn add(&mut self, counts: &git_engine::diff::open::Counts) {
+        self.added = self.added.saturating_add(counts.added);
+        self.removed = self.removed.saturating_add(counts.removed);
+    }
 }
 
 #[derive(Serialize)]
@@ -375,29 +382,29 @@ pub async fn git_open(
         Some(inside) => belongs_to(&manager, &root, Path::new(inside)).await?,
         None => root,
     };
-    let selection = closed_key(&repository, inside.as_deref());
+    let selection = checkout_key(&repository, inside.as_deref());
     let (id, repo) = manager.open(repository.clone(), &selection, &path, events).await?;
     manager.apply_author(&repo).await;
     if inside.is_none() {
         note_remotes(&repositories, &repository, repo.checkout())?;
     }
-    let closed = local.read(|file| file.closed_folders.get(&selection).cloned().unwrap_or_default())?;
+    let open = local.read(|file| file.open_folders.get(&selection).cloned().unwrap_or_default())?;
     local.update(move |file| {
         file.last_opened = Some(repository);
         Ok(())
     })?;
-    Ok(OpenedCheckout { id, root: repo.checkout().root().to_string_lossy().into_owned(), status: repo.summary(), closed })
+    Ok(OpenedCheckout { id, root: repo.checkout().root().to_string_lossy().into_owned(), status: repo.summary(), open })
 }
 
-/// Kept on this computer only, so the tree opens with the same folders closed after a restart.
+/// Kept on this computer only, so the tree opens with the same folders open after a restart.
 #[tauri::command]
-pub async fn git_set_closed_folders(local: State<'_, Arc<GitLocalStore>>, repository: String, inside: Option<String>, folders: Vec<String>) -> AppResult<()> {
-    let key = closed_key(&repository, inside.as_deref());
+pub async fn git_set_open_folders(local: State<'_, Arc<GitLocalStore>>, repository: String, inside: Option<String>, folders: Vec<String>) -> AppResult<()> {
+    let key = checkout_key(&repository, inside.as_deref());
     local.update(move |file| {
         if folders.is_empty() {
-            file.closed_folders.remove(&key);
+            file.open_folders.remove(&key);
         } else {
-            file.closed_folders.insert(key, folders);
+            file.open_folders.insert(key, folders);
         }
         Ok(())
     })
@@ -508,7 +515,7 @@ pub async fn git_status_rows(
     count: usize,
     filter: Option<String>,
     order: Option<ChangesOrder>,
-    // The folders closed in the tree. None for the flat list.
+    // The folders open in the tree, every other one is closed. None for the flat list.
     tree: Option<Vec<String>>,
 ) -> AppResult<StatusPage> {
     let repo = manager.get(&checkout)?;
@@ -517,10 +524,12 @@ pub async fn git_status_rows(
     let count = count.min(MOST_LIST_ROWS);
     let filter = filter.as_deref().filter(|text| !text.is_empty());
     let order = order.unwrap_or_default();
-    if let (Section::All, Some(collapsed)) = (section, tree) {
+    if let (Section::All, Some(open)) = (section, tree) {
         let key = (version, order, filter.unwrap_or_default().to_string());
         let built = tree_of(&repo, &key, &snapshot);
-        let lines = repo.trees.lock().map_err(|_| AppError::general("The file tree is damaged"))?.lines(&key, &built, collapsed.into_iter().map(String::into_bytes).collect());
+        // While filtering every folder is open, so no match is hidden in a closed one.
+        let open = filter.is_none().then(|| open.into_iter().map(String::into_bytes).collect());
+        let lines = repo.trees.lock().map_err(|_| AppError::general("The file tree is damaged"))?.lines(&key, &built, open);
         let rows = lines.iter().skip(from).take(count).filter_map(|at| tree_row(&built, *at as usize, &snapshot, &selection, &lines)).collect();
         return Ok(StatusPage { version, total: lines.len(), files: built.leaves.len(), rows });
     }
@@ -706,11 +715,31 @@ pub async fn git_status_totals(manager: State<'_, Arc<GitManager>>, checkout: St
     let repo = manager.get(&checkout)?;
     let snapshot = repo.checkout().snapshot();
     let asked: Vec<Comparison> = snapshot.rows(Section::All, 0, usize::MAX).map(|entry| comparison(&entry, Section::All)).collect();
+    let mut total = LineCounts::default();
+    for counts in repo.diffs.counts(asked, Whitespace::Show).await.iter().flatten() {
+        total.add(counts);
+    }
+    Ok(total)
+}
+
+/// The same as `git_status_totals`, for every changed file under each folder of the tree.
+#[tauri::command]
+pub async fn git_folder_counts(manager: State<'_, Arc<GitManager>>, checkout: String, folders: Vec<String>) -> AppResult<Vec<LineCounts>> {
+    let repo = manager.get(&checkout)?;
+    let snapshot = repo.checkout().snapshot();
+    let under = |path: &[u8]| folders.iter().any(|folder| path.starts_with(folder.as_bytes()));
+    let (paths, asked): (Vec<Vec<u8>>, Vec<Comparison>) = snapshot.rows(Section::All, 0, usize::MAX).filter(|entry| under(entry.path)).map(|entry| (entry.path.to_vec(), comparison(&entry, Section::All))).unzip();
     let counts = repo.diffs.counts(asked, Whitespace::Show).await;
-    Ok(counts.into_iter().flatten().fold(LineCounts { added: 0, removed: 0 }, |total, counts| LineCounts {
-        added: total.added.saturating_add(counts.added),
-        removed: total.removed.saturating_add(counts.removed),
-    }))
+    let mut totals: Vec<LineCounts> = folders.iter().map(|_| LineCounts::default()).collect();
+    for (path, counts) in paths.iter().zip(&counts) {
+        let Some(counts) = counts else { continue };
+        for (folder, total) in folders.iter().zip(totals.iter_mut()) {
+            if path.starts_with(folder.as_bytes()) {
+                total.add(counts);
+            }
+        }
+    }
+    Ok(totals)
 }
 
 #[tauri::command]

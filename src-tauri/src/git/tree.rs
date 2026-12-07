@@ -91,14 +91,14 @@ impl Tree {
         }
     }
 
-    /// The nodes shown with these folders closed.
-    pub fn lines(&self, collapsed: &HashSet<Vec<u8>>) -> Vec<u32> {
+    /// The nodes shown with only these folders open, every other one closed. None opens them all.
+    pub fn lines(&self, open: Option<&HashSet<Vec<u8>>>) -> Vec<u32> {
         let mut lines = Vec::new();
         let mut at = 0;
         while at < self.nodes.len() {
             lines.push(at as u32);
             at = match &self.nodes[at].node {
-                Node::Folder { path, end, .. } if collapsed.contains(path) => *end as usize,
+                Node::Folder { path, end, .. } if open.is_some_and(|open| !open.contains(path)) => *end as usize,
                 _ => at + 1,
             };
         }
@@ -122,7 +122,7 @@ pub type TreeKey = (u64, ChangesOrder, String);
 #[derive(Default)]
 pub struct TreeCache {
     tree: Option<(TreeKey, Arc<Tree>)>,
-    lines: Option<(TreeKey, Vec<Vec<u8>>, Arc<Vec<u32>>)>,
+    lines: Option<(TreeKey, Option<Vec<Vec<u8>>>, Arc<Vec<u32>>)>,
 }
 
 impl TreeCache {
@@ -137,17 +137,20 @@ impl TreeCache {
         tree
     }
 
-    pub fn lines(&mut self, key: &TreeKey, tree: &Tree, mut collapsed: Vec<Vec<u8>>) -> Arc<Vec<u32>> {
-        collapsed.sort();
-        collapsed.dedup();
-        if let Some((at, closed, lines)) = &self.lines
+    pub fn lines(&mut self, key: &TreeKey, tree: &Tree, mut open: Option<Vec<Vec<u8>>>) -> Arc<Vec<u32>> {
+        if let Some(open) = &mut open {
+            open.sort();
+            open.dedup();
+        }
+        if let Some((at, shown, lines)) = &self.lines
             && at == key
-            && closed == &collapsed
+            && shown == &open
         {
             return lines.clone();
         }
-        let lines = Arc::new(tree.lines(&collapsed.iter().cloned().collect()));
-        self.lines = Some((key.clone(), collapsed, lines.clone()));
+        let set: Option<HashSet<Vec<u8>>> = open.as_ref().map(|open| open.iter().cloned().collect());
+        let lines = Arc::new(tree.lines(set.as_ref()));
+        self.lines = Some((key.clone(), open, lines.clone()));
         lines
     }
 }
@@ -156,9 +159,9 @@ impl TreeCache {
 mod tests {
     use super::*;
 
-    fn shown(tree: &Tree, collapsed: &[&str]) -> Vec<String> {
-        let closed = collapsed.iter().map(|path| path.as_bytes().to_vec()).collect();
-        tree.lines(&closed)
+    fn shown(tree: &Tree, open: Option<&[&str]>) -> Vec<String> {
+        let open: Option<HashSet<Vec<u8>>> = open.map(|open| open.iter().map(|path| path.as_bytes().to_vec()).collect());
+        tree.lines(open.as_ref())
             .into_iter()
             .map(|at| {
                 let node = &tree.nodes[at as usize];
@@ -178,22 +181,25 @@ mod tests {
     #[test]
     fn folders_come_first_and_chains_of_single_folders_are_one_row() {
         let tree = tree_of(&["README.md", "src/components/Diff/View.tsx", "src/components/Diff/Body.tsx", "src/App.tsx", "build/"]);
-        assert_eq!(shown(&tree, &[]), ["src/", "  components/Diff/", "    #1", "    #2", "  #3", "#0", "#4"]);
+        assert_eq!(shown(&tree, None), ["src/", "  components/Diff/", "    #1", "    #2", "  #3", "#0", "#4"]);
         assert_eq!(tree.files_in(b"src/").unwrap(), [1, 2, 3]);
         assert_eq!(tree.files_in(b"src/components/Diff/").unwrap(), [1, 2]);
         assert!(tree.files_in(b"src/components/").is_none());
     }
 
     #[test]
-    fn a_closed_folder_hides_everything_under_it() {
+    fn folders_start_closed_and_opening_one_leaves_the_folders_inside_it_closed() {
         let tree = tree_of(&["a/b/one", "a/two", "a/c/d/three", "z"]);
-        assert_eq!(shown(&tree, &["a/"]), ["a/", "#3"]);
-        assert_eq!(shown(&tree, &["a/c/d/"]), ["a/", "  b/", "    #0", "  c/d/", "  #1", "#3"]);
+        assert_eq!(shown(&tree, Some(&[])), ["a/", "#3"]);
+        assert_eq!(shown(&tree, Some(&["a/"])), ["a/", "  b/", "  c/d/", "  #1", "#3"]);
+        assert_eq!(shown(&tree, Some(&["a/", "a/c/d/"])), ["a/", "  b/", "  c/d/", "    #2", "  #1", "#3"]);
+        // A folder open inside a closed one stays hidden until that one opens.
+        assert_eq!(shown(&tree, Some(&["a/b/"])), ["a/", "#3"]);
     }
 
     #[test]
     fn folders_sort_with_case_aside_and_files_keep_the_order_given() {
         let tree = Tree::build([(5, b"lib/b".as_slice()), (2, b"Docs/x".as_slice()), (9, b"lib/a".as_slice()), (1, b"docs2/y".as_slice())]);
-        assert_eq!(shown(&tree, &[]), ["Docs/", "  #2", "docs2/", "  #1", "lib/", "  #5", "  #9"]);
+        assert_eq!(shown(&tree, None), ["Docs/", "  #2", "docs2/", "  #1", "lib/", "  #5", "  #9"]);
     }
 }
