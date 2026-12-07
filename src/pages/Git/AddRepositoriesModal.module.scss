@@ -70,10 +70,6 @@
   display: inline-flex;
   flex-shrink: 0;
   color: var(--text-muted);
-
-  &.Private {
-    color: var(--warning);
-  }
 }
 
 // Like the clone dialog's owners: the name, then what it is in a lighter tone.

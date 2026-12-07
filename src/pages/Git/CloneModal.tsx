@@ -271,7 +271,7 @@ function CloneModal() {
                                 disabled={running() !== null}
                                 onClick={() => pickListed(item())}
                               >
-                                <span class={[styles.ListedIcon, { [styles.ListedPrivate]: item().repo.private }]} ref={tooltip(() => (item().repo.private ? "Private" : "Public"))}>
+                                <span class={styles.ListedIcon} ref={tooltip(() => (item().repo.private ? "Private" : "Public"))}>
                                   <Show when={item().repo.private} fallback={<Globe size={14} />}>
                                     <Lock size={14} />
                                   </Show>

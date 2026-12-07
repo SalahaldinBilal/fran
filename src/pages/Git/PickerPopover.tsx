@@ -27,8 +27,6 @@ export type PickerItem = {
   faint?: boolean,
   // Said when the icon is pointed at, like "Private".
   iconTooltip?: string,
-  // The icon in the warning color, like a private repository's lock.
-  iconStrong?: boolean,
   // A small icon after the label, like a fork's, said when pointed at.
   badge?: { icon: LucideIcon, tooltip: string },
   // A dot at the end, like a repository with changed files. Worked out only for the rows on screen.
@@ -262,7 +260,7 @@ function PickerPopover(props: PickerPopoverProps) {
                   </button>
                 )}
               </Show>
-              <span class={[styles.Icon, { [styles.IconStrong]: !current.item.current && (current.item.iconStrong ?? false) }]} ref={tooltip(() => (current.item.current ? "Open here" : current.item.iconTooltip))}>
+              <span class={styles.Icon} ref={tooltip(() => (current.item.current ? "Open here" : current.item.iconTooltip))}>
                 <Show when={current.item.current} fallback={<Dynamic component={current.item.icon} size={iconSize} />}>
                   <Check size={iconSize} />
                 </Show>

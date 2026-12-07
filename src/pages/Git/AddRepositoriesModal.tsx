@@ -124,7 +124,7 @@ function AddRepositoriesModal() {
                               }}
                             >
                               <CheckBox state={checked()} label={repository().added ? "Already in Fran" : repository().name} disabled={repository().added} onToggle={() => toggle(repository().path)} />
-                              <span class={[styles.Icon, { [styles.Private]: hidden() === true }]} ref={tooltip(() => (hidden() === null ? undefined : hidden() ? "Private" : "Public"))}>
+                              <span class={styles.Icon} ref={tooltip(() => (hidden() === null ? undefined : hidden() ? "Private" : "Public"))}>
                                 <Switch fallback={<FolderGit size={15} />}>
                                   <Match when={hidden() === true}><Lock size={15} /></Match>
                                   <Match when={hidden() === false}><Globe size={15} /></Match>

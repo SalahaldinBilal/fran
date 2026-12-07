@@ -51,7 +51,7 @@ function RepositoryRow(props: { repository: Repository }) {
       onContextMenu={openMenu}
     >
       <ItemIcon>
-        <span class={[shared.Visibility, { [shared.Private]: hidden() === true }]} ref={tooltip(() => (hidden() === null ? undefined : hidden() ? "Private" : "Public"))}>
+        <span class={shared.Visibility} ref={tooltip(() => (hidden() === null ? undefined : hidden() ? "Private" : "Public"))}>
           <Switch fallback={<FolderGit size={15} />}>
             <Match when={hidden() === true}><Lock size={15} /></Match>
             <Match when={hidden() === false}><Globe size={15} /></Match>

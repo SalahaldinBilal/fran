@@ -174,7 +174,6 @@ function RepoPicker(props: { tabId: string }) {
       // Like the clone dialog: a lock for private, a globe for public, a folder when no account lists it.
       icon: hidden === null ? FolderGit : hidden ? Lock : Globe,
       iconTooltip: hidden === null ? undefined : hidden ? "Private" : "Public",
-      iconStrong: hidden === true,
       badge: useForgeState.forkOf(repository) ? { icon: GitFork, tooltip: "A fork" } : undefined,
       current: isOpen(repository.id, null),
       faint: !repository.path,
