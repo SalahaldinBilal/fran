@@ -754,14 +754,23 @@ function useWorkspaceStateInner() {
     return tab.table !== undefined && sameSql(text, databaseModule(kind).selectRowsSql(tab.table, tab.rowLimit));
   }
 
-  // A tab whose text is still the generated SELECT is reused, edited ones are left alone.
+  // A tab whose text is still the generated SELECT is reused, and runs again like a new one would. Edited ones are left
+  // alone.
   function queryTable(sessionId: string, database: string, table: string) {
     const session = store.sessions[sessionId];
     if (!session) return;
 
     const kind = session.info.kind;
     const matches = (tab: DatabaseTab) => tab.kind === "query" && tab.table === table && isTableSelect(kind, tab, queryText(tab));
-    if (focusExisting(sessionId, database, matches)) return;
+    if (focusExisting(sessionId, database, matches)) {
+      const tabId = store.sessions[sessionId]?.scopes[database]?.activeTabId;
+      if (tabId && useSettingsState.settings.runTableQueryOnOpen) {
+        setTab(sessionId, database, tabId, tab => {
+          if (tab.kind === "query") tab.runOnOpen = true;
+        });
+      }
+      return;
+    }
 
     const rowLimit = useSettingsState.settings.defaultRowLimit;
     openTab(sessionId, database, {

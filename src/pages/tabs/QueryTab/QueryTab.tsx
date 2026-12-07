@@ -124,6 +124,18 @@ function QueryTab(props: QueryTabProps) {
   const [statementRanges, setStatementRanges] = createSignal<StatementRange[]>([]);
 
   let editor: SqlEditorApi | undefined;
+  const [editorReady, setEditorReady] = createSignal(false, { ownedWrite: true });
+  // A table's query runs when its tab opens, and again each time the table is opened while the tab is already there.
+  createEffect(
+    () => editorReady() && Boolean(props.tab.runOnOpen),
+    due => {
+      if (!due) return;
+      queueMicrotask(() => {
+        workspace.clearRunOnOpen(props.sessionId, props.database, props.tab.id);
+        void run("all");
+      });
+    },
+  );
   let contextId: number | null = null;
   let transactionLog: TransactionEntry[] = [];
   let splitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -707,12 +719,7 @@ function QueryTab(props: QueryTabProps) {
               editor = api;
               scheduleSplit(api.text());
               if (props.active) api.focus();
-              if (untrack(() => props.tab.runOnOpen)) {
-                queueMicrotask(() => {
-                  workspace.clearRunOnOpen(props.sessionId, props.database, props.tab.id);
-                  void run("all");
-                });
-              }
+              setEditorReady(true);
             }}
           />
         </div>

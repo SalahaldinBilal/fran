@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The pull and push counts only show on the push button now, and no longer make it wider when they appear.
 - In the folder view of changes, folders start closed, opening one doesn't open the folders inside it, and each folder shows the added and removed lines of everything under it.
 - Diffs only mark lines as added or removed. Moved lines aren't marked anymore.
+- Opening a table that already has its tab open runs its query again, instead of only showing the tab.
 
 ### Fixed
 
