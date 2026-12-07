@@ -530,6 +530,7 @@ pub fn run() {
             git::undo::git_undo_warning,
             git::remote::git_remotes,
             git::remote::git_refresh_remote_tags,
+            git::remote::git_unpushed_commits,
             git::remote::git_fetch,
             git::remote::git_pull,
             git::remote::git_push,

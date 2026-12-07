@@ -441,6 +441,8 @@ type Commands = {
   "git_remotes": Command<{ checkout: string }, RemotesInfo>,
   // Asks the remote which tags it has, without asking the user anything.
   "git_refresh_remote_tags": Command<{ checkout: string }>,
+  // Ids of the current branch's commits its upstream lacks, newest first.
+  "git_unpushed_commits": Command<{ checkout: string }, string[]>,
   // In the `background` nothing is asked and no window opens.
   "git_fetch": Command<{ checkout: string, background: boolean, operation: string, events: Channel<RemoteEvent> }, RemotesInfo>,
   "git_pull": Command<{ checkout: string, operation: string, events: Channel<RemoteEvent> }, RemotesInfo>,

@@ -79,9 +79,9 @@
 // Two buttons in one: the action, and a menu with the others.
 .SyncButton {
   position: relative;
+  flex-shrink: 0;
   gap: 0;
-  min-width: 200px;
-  max-width: 300px;
+  max-width: 320px;
   padding: 0;
   cursor: default;
 
@@ -110,7 +110,7 @@
 
 .SyncMain {
   flex: 1;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   padding: 0 8px 0 12px;
 }
@@ -175,8 +175,11 @@
 }
 
 .PickerCaption {
+  overflow: hidden;
   color: var(--text-faint);
   font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .PickerLabel {
@@ -192,12 +195,28 @@
   color: var(--text-faint);
 }
 
+// Room for the pull and push counts together, kept even while they're hidden, so they never widen the button or crowd the text.
+.SyncCounts {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 70px;
+}
+
 .Count {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
-  gap: 1px;
-  color: var(--text-muted);
+  gap: 2px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background-color: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text-strong);
   font-size: var(--font-xs);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -550,6 +569,19 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+// A commit the next push sends, like the push button's count.
+.Unpushed {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text-strong);
 }
 
 .CommitSubject,

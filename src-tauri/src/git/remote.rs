@@ -29,6 +29,8 @@ use crate::forge::commands::{Forges, create_repository};
 use crate::git_store::{ConnectThrough, GitLocalStore, RepositoryStore, RepositoryView, note_remotes, place, remember};
 use crate::vault::Vault;
 
+const UNPUSHED_SHOWN: usize = 1000;
+
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AskKind {
@@ -343,6 +345,12 @@ async fn refresh_remote_tags_asking(asks: &Asks, repo: &Arc<OpenRepo>, events: O
 pub async fn git_refresh_remote_tags(manager: State<'_, Arc<GitManager>>, asks: State<'_, Asks>, checkout: String) -> AppResult<()> {
     refresh_remote_tags(&asks, &manager.get(&checkout)?).await;
     Ok(())
+}
+
+/// The current branch's commits that a push would send, so History can mark them.
+#[tauri::command]
+pub async fn git_unpushed_commits(manager: State<'_, Arc<GitManager>>, checkout: String) -> AppResult<Vec<String>> {
+    Ok(manager.get(&checkout)?.checkout().unpushed(UNPUSHED_SHOWN).await.map_err(AppError::from)?)
 }
 
 /// In the `background` nothing is asked and no window opens, for a fetch nobody started by hand. `operation` is the

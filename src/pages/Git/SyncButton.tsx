@@ -172,15 +172,17 @@ function SyncButton(props: { tabId: string }) {
             <span ref={tooltip(captionTip)} class={[styles.PickerCaption, { [styles.CaptionFailed]: captionTip() !== null }]}>{caption()}</span>
             <span ref={fullTextTooltip(label)} class={styles.PickerLabel}>{label()}</span>
           </span>
-          <Show when={!syncing() && behind() > 0}>
-            <span class={styles.Count}><ArrowDown size={12} />{behind()}</span>
-          </Show>
-          <Show when={!syncing() && ahead() > 0}>
-            <span class={styles.Count}><ArrowUp size={12} />{ahead()}</span>
-          </Show>
-          <Show when={!syncing() && tagChanges() > 0}>
-            <span ref={tooltip(tagTip)} class={styles.Count}><Tag size={12} />{tagChanges()}</span>
-          </Show>
+          <span class={styles.SyncCounts}>
+            <Show when={!syncing() && behind() > 0}>
+              <span class={styles.Count}>{behind()}<ArrowDown size={12} /></span>
+            </Show>
+            <Show when={!syncing() && ahead() > 0}>
+              <span class={styles.Count}>{ahead()}<ArrowUp size={12} /></span>
+            </Show>
+            <Show when={!syncing() && tagChanges() > 0}>
+              <span ref={tooltip(tagTip)} class={styles.Count}>{tagChanges()}<Tag size={12} /></span>
+            </Show>
+          </span>
         </button>
         <Show
           when={syncing()}

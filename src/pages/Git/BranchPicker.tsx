@@ -1,6 +1,6 @@
 import styles from "./Git.module.scss";
 import { Show, createMemo, createSignal, snapshot } from "solid-js";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ClipboardCopy, Cloud, CloudUpload, Combine, ExternalLink, GitBranch, GitBranchPlus, GitCompareArrows, GitMerge, GitPullRequest, History, ListOrdered, Pencil, Tag, Trash2 } from "@core/icons";
+import { Check, ChevronDown, ClipboardCopy, Cloud, CloudUpload, Combine, ExternalLink, GitBranch, GitBranchPlus, GitCompareArrows, GitMerge, GitPullRequest, History, ListOrdered, Pencil, Tag, Trash2 } from "@core/icons";
 import useGitState from "@core/states/gitState";
 import useChangeRequestState from "@core/states/changeRequestState";
 import useContextMenuState, { MenuItem } from "@core/states/contextMenuState";
@@ -33,8 +33,6 @@ function BranchPicker(props: { tabId: string }) {
     const busy = tab()?.busy;
     return busy?.kind === "branch" || busy?.kind === "operation" ? busy.label : null;
   });
-  const ahead = createMemo(() => branch()?.ahead ?? 0);
-  const behind = createMemo(() => branch()?.behind ?? 0);
   const requests = useChangeRequestState;
   const info = createMemo(() => requests.tab(props.tabId)?.info ?? null);
   const words = createMemo(() => (info() ? forgeModule(info()!.kind) : null));
@@ -223,12 +221,6 @@ function BranchPicker(props: { tabId: string }) {
               {found().number}
             </span>
           )}
-        </Show>
-        <Show when={ahead() > 0}>
-          <span class={styles.Count}><ArrowUp size={12} />{ahead()}</span>
-        </Show>
-        <Show when={behind() > 0}>
-          <span class={styles.Count}><ArrowDown size={12} />{behind()}</span>
         </Show>
         <ChevronDown size={14} class={styles.PickerChevron} />
       </button>

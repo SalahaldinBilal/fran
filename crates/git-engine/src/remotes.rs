@@ -240,6 +240,12 @@ impl Checkout {
         followed.or_else(|| remotes.first().map(|remote| remote.name.clone()))
     }
 
+    /// The commits on HEAD that what the current branch follows doesn't have, newest first, at most `limit`.
+    pub async fn unpushed(&self, limit: usize) -> GitResult<Vec<String>> {
+        let text = self.command().arg("rev-list").arg(format!("--max-count={limit}")).args(["@{upstream}..HEAD", "--"]).background().text().await?;
+        Ok(text.lines().map(str::to_string).collect())
+    }
+
     /// When a fetch last wrote `FETCH_HEAD`.
     pub fn last_fetched(&self) -> Option<SystemTime> {
         let modified = |dir: &std::path::Path| crate::fs::metadata(dir.join("FETCH_HEAD")).and_then(|meta| meta.modified()).ok();

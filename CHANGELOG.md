@@ -6,9 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- History marks the commits your next push will send.
+
 ### Changed
 
 - Repository groups can be closed by clicking their title, in the repository picker, Home's Repositories panel and the Add repositories dialog.
+- The pull and push counts only show on the push button now, and no longer make it wider when they appear.
 
 ### Fixed
 

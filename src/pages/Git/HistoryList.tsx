@@ -1,7 +1,7 @@
 import styles from "./Git.module.scss";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import { Portal } from "@solidjs/web";
-import { ArrowDownUp, Cherry, CircleStop, ClipboardCopy, Combine, GitBranch, GitBranchPlus, GitCommit, GitCompareArrows, GitGraph, ListFilter, ListOrdered, RotateCcw, Search, SquarePen, Tag, TagPlus, Trash2, Undo2, X } from "@core/icons";
+import { ArrowDownUp, ArrowUp, Cherry, CircleStop, ClipboardCopy, Combine, GitBranch, GitBranchPlus, GitCommit, GitCompareArrows, GitGraph, ListFilter, ListOrdered, RotateCcw, Search, SquarePen, Tag, TagPlus, Trash2, Undo2, X } from "@core/icons";
 import useGitState, { emptyHistoryQuery, historyCut, plainHistory } from "@core/states/gitState";
 import useContextMenuState, { MenuItem } from "@core/states/contextMenuState";
 import { copyText } from "@core/helpers/clipboard";
@@ -446,6 +446,7 @@ function HistoryList(props: { tabId: string }) {
             const isHead = createMemo(() => Boolean(commit()?.head) && firstBranch() === (tab()?.status?.branch.name ?? ""));
             const graph = createMemo(() => (graphed() ? commit()?.graph ?? null : null));
             const merge = createMemo(() => (commit()?.parents.length ?? 0) > 1);
+            const unpushed = createMemo(() => Boolean(tab()?.unpushed[commit()?.id ?? ""]));
             createEffect(
               () => index() >= count() - LOAD_AHEAD,
               near => {
@@ -505,6 +506,11 @@ function HistoryList(props: { tabId: string }) {
                     <Highlight text={author()} query={authorWords()} /> · {formatAgo((commit()?.authoredAt ?? 0) * 1000, now())}
                   </span>
                 </span>
+                <Show when={unpushed()}>
+                  <span class={styles.Unpushed} ref={tooltip(() => "Not pushed yet")}>
+                    <ArrowUp size={12} />
+                  </span>
+                </Show>
               </div>
             );
           }}

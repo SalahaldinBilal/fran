@@ -103,6 +103,8 @@ export type GitTab = {
   signTags: boolean,
   // Tags deleted here that the next push takes off the remote.
   tagDeletions: string[],
+  // Ids of the commits the next push sends.
+  unpushed: Record<string, true>,
   // Newest first. Null until the first list arrives.
   stashes: StashInfo[] | null,
   stash: string | null,
@@ -263,6 +265,7 @@ function emptyTab(id: string, repositoryId: string | null): GitTab {
     tags: null,
     signTags: false,
     tagDeletions: [],
+    unpushed: {},
     stashes: null,
     stash: null,
     stashFiles: null,
@@ -757,6 +760,7 @@ function useGitStateInner() {
       void loadBranches(tabId);
       void loadTags(tabId);
       void loadStashes(tabId);
+      void loadUnpushed(tabId);
       void loadRemotes(tabId).then(() => {
         void fetchIfStale(tabId);
         void loadRemoteTags(tabId);
@@ -777,12 +781,14 @@ function useGitStateInner() {
     if (event.kind === "status") {
       const status = event.status;
       const before = branchKey(tab(tabId)?.status ?? null);
+      const aheadBefore = tab(tabId)?.status?.branch.ahead;
       const stashesBefore = tab(tabId)?.status?.branch.stashes;
       setTab(tabId, state => {
         if (!state.status || status.version >= state.status.version) putStatus(state, status);
       });
       void prunePicks(tabId);
       if (status.branch.stashes !== stashesBefore) void loadStashes(tabId);
+      if (branchKey(status) !== before || status.branch.ahead !== aheadBefore) void loadUnpushed(tabId);
       if (branchKey(status) !== before) {
         void loadBranches(tabId);
         void loadRemotes(tabId);
@@ -978,6 +984,16 @@ function useGitStateInner() {
   }
 
   // Which tags the remote has, asked once a repository is open. Fetches, pulls and tag pushes ask again in Rust.
+  async function loadUnpushed(tabId: string) {
+    const checkout = tab(tabId)?.checkout;
+    const branch = tab(tabId)?.status?.branch;
+    const ids = checkout && branch?.upstream && (branch.ahead ?? 0) > 0 ? await safeInvoke("git_unpushed_commits", { checkout }).catch(() => []) : [];
+    if (tab(tabId)?.checkout !== checkout) return;
+    setTab(tabId, state => {
+      state.unpushed = Object.fromEntries(ids.map(id => [id, true]));
+    });
+  }
+
   async function loadRemoteTags(tabId: string) {
     const checkout = tab(tabId)?.checkout;
     if (!checkout || !tab(tabId)?.remotes?.default) return;
