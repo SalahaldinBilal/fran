@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - In the folder view of changes, folders start closed, opening one doesn't open the folders inside it, and each folder shows the added and removed lines of everything under it.
 - Diffs only mark lines as added or removed. Moved lines aren't marked anymore.
 - Opening a table that already has its tab open runs its query again, instead of only showing the tab.
-- Tabs no longer keep empty room for a close button that isn't showing, and a tab bar with more tabs than fit fades at the edge where tabs are cut off.
+- A tab bar with more tabs than fit fades at the edge where tabs are cut off, and a newly opened tab scrolls fully into view.
 
 ### Fixed
 
