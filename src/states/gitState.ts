@@ -8,6 +8,7 @@ import { formatAgo, generateId, plural } from "@core/helpers";
 import { remoteChannel } from "@core/helpers/git/remoteAsks";
 import { shownFolder, sshFolder, sshPath } from "@core/helpers/git/sshFolder";
 import { GITHUB_HOST, forgeOf } from "@core/helpers/git/forge";
+import { createClosedSections } from "@core/helpers/git/repositorySections";
 import { copyText } from "@core/helpers/clipboard";
 import { IS_WINDOWS, skipsConfirm } from "@core/helpers/platform";
 import { BranchInfo, ChangesOrder, ChangesView, SignatureCheck, CustomEditorDraft,CustomTerminalDraft, EditorList, FoundRepositories, TerminalList, PickedRows, CommitFileList, CommitFileRow, CommitSummary, GitEvent, HistoryQuery, HistoryRow, LineRange, ReflogEntry, RefComparison, GitOperation, GitSection, MergeHow, NewForgeRepo, OperationResult, PlanStep, BlockChoice, ConflictSide, ConflictView, KeptWork, RemoteProgress, RemotesInfo, NewTag, Repository, RepositoryChild, Speedups, WorktreeStart, StashInfo, StashRequest, StatusSummary, TagInfo } from "@core/types";
@@ -3560,6 +3561,8 @@ function useGitStateInner() {
     placeRepository,
     locateRepository,
     repositoryGroups,
+    // Shared by the repository picker and Home's Repositories panel.
+    closedSections: createClosedSections(),
     setRepositoryGroup,
     newRepositoryGroup,
     cloneGroup,

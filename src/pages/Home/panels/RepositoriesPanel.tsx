@@ -1,5 +1,5 @@
 import shared from "./Panels.module.scss";
-import { For, Match, Show, Switch, createMemo, onSettled } from "solid-js";
+import { For, Match, Switch, createMemo, onSettled } from "solid-js";
 import { Download, ExternalLink, FolderGit, FolderPlus, Globe, Lock, Plus, Server } from "@core/icons";
 import useGitState from "@core/states/gitState";
 import useForgeState from "@core/states/forgeState";
@@ -11,6 +11,7 @@ import { plural } from "@core/helpers";
 import { Repository } from "@core/types";
 import Button from "@core/components/Button/Button";
 import EmptyState from "@core/components/EmptyState/EmptyState";
+import SectionToggle, { SectionBody } from "@core/components/SectionToggle/SectionToggle";
 import Spinner from "@core/components/Spinner/Spinner";
 import { ItemIcon } from "@core/components/ItemParts/ItemParts";
 import PanelFrame from "./PanelFrame";
@@ -72,6 +73,7 @@ function RepositoriesPanel(props: PanelProps) {
   onSettled(() => git.ensureLoaded());
 
   const all = createMemo(() => git.repositories());
+  const searching = createMemo(() => props.search.trim() !== "");
   const filtered = createMemo(() => {
     const needle = props.search.trim().toLowerCase();
     if (!needle) return all();
@@ -137,17 +139,26 @@ function RepositoriesPanel(props: PanelProps) {
         <Match when={true}>
           <div class={shared.Rows}>
             <For each={sections()} keyed={section => section.key}>
-              {section => (
-                <>
-                  <div class={shared.SectionTitle}>
-                    <span class={shared.SectionName}>{section().title}</span>
-                    <Show when={section().kind}>{kind => <span class={shared.SectionKind}>{kind()}</span>}</Show>
-                  </div>
-                  <For each={section().repositories} keyed={repository => repository.id}>
-                    {repository => <RepositoryRow repository={repository()} />}
-                  </For>
-                </>
-              )}
+              {section => {
+                const open = createMemo(() => searching() || git.closedSections.isOpen(section().key));
+                return (
+                  <>
+                    <SectionToggle
+                      class={shared.SectionTitle}
+                      title={section().title}
+                      kind={section().kind}
+                      open={open()}
+                      count={section().repositories.length}
+                      onToggle={() => git.closedSections.toggle(section().key)}
+                    />
+                    <SectionBody open={open()}>
+                      <For each={section().repositories} keyed={repository => repository.id}>
+                        {repository => <RepositoryRow repository={repository()} />}
+                      </For>
+                    </SectionBody>
+                  </>
+                );
+              }}
             </For>
           </div>
         </Match>

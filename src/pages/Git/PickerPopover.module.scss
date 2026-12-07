@@ -85,6 +85,36 @@
   box-sizing: content-box;
 }
 
+// While a group unfolds or folds, `--fold` is how far a row sits from its place when the group is shut.
+@keyframes unfold {
+  from {
+    transform: translateY(var(--fold));
+  }
+}
+
+@keyframes unfold-in-group {
+  from {
+    opacity: 0;
+    transform: translateY(var(--fold));
+  }
+}
+
+.Slot {
+  height: 100%;
+}
+
+.Unfolding {
+  animation: unfold var(--duration-fast) var(--ease);
+}
+
+.Folding {
+  animation: unfold var(--duration-fast) var(--ease) reverse forwards;
+}
+
+.InGroup {
+  animation-name: unfold-in-group;
+}
+
 // Like the clone dialog's owners: the name, then what it is in a lighter tone.
 .GroupTitle {
   display: flex;

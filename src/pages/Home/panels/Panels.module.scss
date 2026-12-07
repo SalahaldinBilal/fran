@@ -64,8 +64,11 @@
 .Body {
   flex: 1;
   min-height: 0;
-  padding: 8px 10px 10px;
+  // The gutter is the right side's room, so both sides match while there's no scrollbar.
+  padding: 8px 0 10px 10px;
   overflow: auto;
+  // Rows keep their width when closing a group or searching takes the scrollbar away.
+  scrollbar-gutter: stable;
 }
 
 .Center {
@@ -133,20 +136,6 @@
   &:first-child {
     padding-top: 4px;
   }
-}
-
-.SectionName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.SectionKind {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  font-size: var(--font-xs);
-  font-weight: 400;
 }
 
 .Visibility {

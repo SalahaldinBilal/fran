@@ -6,6 +6,7 @@ import { VirtualScroll } from "@core/helpers/virtualScroll";
 import VirtualList from "@core/components/VirtualList/VirtualList";
 import Spinner from "@core/components/Spinner/Spinner";
 import Highlight from "@core/components/Highlight/Highlight";
+import SectionToggle from "@core/components/SectionToggle/SectionToggle";
 import { fuzzyFilter } from "@core/helpers/fuzzy";
 import { fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
 
@@ -34,8 +35,11 @@ export type PickerItem = {
   dot?: () => string | null,
 };
 
-// `kind` follows the title in a lighter tone, like "Yours" after an owner.
-export type PickerGroup = { title: string, kind?: string | null, items: PickerItem[] };
+// `kind` follows the title in a lighter tone, like "Yours" after an owner. A group with `closable` closes from its title,
+// and shows its items anyway while searching.
+export type PickerGroup = { title: string, kind?: string | null, items: PickerItem[], closable?: Closable };
+
+type Closable = { key: string, open: boolean, toggle: () => void };
 
 export type PickerAction = { label: string, icon: LucideIcon, onSelect: () => void };
 
@@ -62,13 +66,19 @@ const MOST_LIST_HEIGHT = 360;
 const GAP = 4;
 const EDGE = 8;
 
-type Row = { kind: "title", title: string, groupKind: string | null } | { kind: "item", item: PickerItem, index: number };
+type Row = { kind: "title", group: PickerGroup, open: boolean, count: number } | { kind: "item", item: PickerItem, index: number };
+
+function fastDuration(): number {
+  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--duration-fast")) || 0;
+}
 
 // A searchable list under a toolbar button. Only the rows on screen exist, so it opens at once with any number of items.
 function PickerPopover(props: PickerPopoverProps) {
   const [query, setQuery] = createSignal("");
   const [highlight, setHighlight] = createSignal(0);
   const [scroll, setScroll] = createSignal<VirtualScroll | null>(null, { ownedWrite: true });
+  // The group whose rows are unfolding or folding.
+  const [moving, setMoving] = createSignal<{ key: string, opening: boolean, toggle: () => void } | null>(null);
   let popover: HTMLDivElement | undefined;
 
   const rowHeight = untrack(() => (props.roomy ? ROOMY_ROW_HEIGHT : ROW_HEIGHT));
@@ -88,10 +98,21 @@ function PickerPopover(props: PickerPopoverProps) {
     for (const group of props.groups) {
       const items = fuzzyFilter(words, group.items, item => item.label);
       if (items.length === 0) continue;
-      out.push({ kind: "title", title: group.title, groupKind: group.kind ?? null });
+      const open = !group.closable || group.closable.open || words.trim() !== "";
+      out.push({ kind: "title", group, open, count: items.filter(item => !item.depth).length });
+      if (!open) continue;
       for (const item of items) out.push({ kind: "item", item, index: index++ });
     }
     return out;
+  });
+  // Where the moving group's title is and how many rows it has, which are on the list for the whole move.
+  const motion = createMemo(() => {
+    const now = moving();
+    if (!now) return null;
+    const title = rows().findIndex(row => row.kind === "title" && row.group.closable?.key === now.key);
+    if (title < 0) return null;
+    const next = rows().findIndex((row, at) => at > title && row.kind === "title");
+    return { ...now, title, count: (next < 0 ? rows().length : next) - title - 1 };
   });
   // Rows keep the arrow's room only when some row has an arrow, so their icons line up.
   const anyExpander = createMemo(() => props.groups.some(group => group.items.some(item => item.expander)));
@@ -124,6 +145,25 @@ function PickerPopover(props: PickerPopoverProps) {
     };
   });
 
+  // The group's rows unfold from under its title and the rows below move with them. A closing group leaves the list once
+  // its rows are folded away. While searching every group shows open, so nothing moves.
+  function toggleGroup(closable: Closable) {
+    if (moving()) return;
+    if (query().trim() !== "") return closable.toggle();
+    const opening = !closable.open;
+    if (opening) closable.toggle();
+    const move = { key: closable.key, opening, toggle: closable.toggle };
+    setMoving(move);
+    // In case no row's animation ends, like when the picker closes meanwhile.
+    setTimeout(() => finishMove(move), fastDuration() * 2);
+  }
+
+  function finishMove(move: ReturnType<typeof moving>) {
+    if (!move || moving() !== move) return;
+    if (!move.opening) move.toggle();
+    setMoving(null);
+  }
+
   function choose(item: PickerItem) {
     props.onClose();
     item.onSelect();
@@ -153,15 +193,47 @@ function PickerPopover(props: PickerPopoverProps) {
   }
 
   function drawRow(at: () => number) {
+    // How far the row is from its place while folded: the group's own rows under its title, the rows below by its height.
+    const fold = createMemo(() => {
+      const now = motion();
+      if (!now || at() <= now.title) return null;
+      const inGroup = at() <= now.title + now.count;
+      return { shift: -(inGroup ? at() - now.title : now.count) * rowHeight, inGroup, opening: now.opening };
+    });
+    return (
+      <div
+        class={[styles.Slot, { [styles.Unfolding]: fold()?.opening === true, [styles.Folding]: fold()?.opening === false, [styles.InGroup]: fold()?.inGroup ?? false }]}
+        style={{ "--fold": `${fold()?.shift ?? 0}px` }}
+        onAnimationEnd={event => {
+          const now = motion();
+          if (event.target === event.currentTarget && now && at() === now.title + 1) finishMove(moving());
+        }}
+      >
+        {rowBody(at)}
+      </div>
+    );
+  }
+
+  function rowBody(at: () => number) {
     const row = createMemo(() => rows()[at()]);
     return (
       <Show when={row()} keyed>
         {current => current.kind === "title"
           ? (
-            <div class={styles.GroupTitle}>
-              <span class={styles.GroupName}>{current.title}</span>
-              <Show when={current.groupKind}>{groupKind => <span class={styles.GroupKind}>{groupKind()}</span>}</Show>
-            </div>
+            <Show
+              when={current.group.closable}
+              fallback={
+                <div class={styles.GroupTitle}>
+                  <span class={styles.GroupName}>{current.group.title}</span>
+                  <Show when={current.group.kind}>{groupKind => <span class={styles.GroupKind}>{groupKind()}</span>}</Show>
+                </div>
+              }
+            >
+              {closable => {
+                const shownOpen = createMemo(() => current.open && !(moving()?.key === closable().key && moving()?.opening === false));
+                return <SectionToggle class={styles.GroupTitle} title={current.group.title} kind={current.group.kind} open={shownOpen()} count={current.count} onToggle={() => toggleGroup(closable())} />;
+              }}
+            </Show>
           )
           : (
             <div
@@ -251,7 +323,7 @@ function PickerPopover(props: PickerPopoverProps) {
           }
         >
           <div class={styles.List} style={props.panel ? undefined : { height: `${listHeight()}px` }}>
-            <VirtualList count={rows().length} rowHeight={rowHeight} label={props.placeholder} onReady={setScroll}>
+            <VirtualList count={rows().length} rowHeight={rowHeight} label={props.placeholder} unclipped floating onReady={setScroll}>
               {index => drawRow(index)}
             </VirtualList>
           </div>

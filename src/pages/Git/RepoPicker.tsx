@@ -199,9 +199,10 @@ function RepoPicker(props: { tabId: string }) {
       .filter((repository): repository is Repository => Boolean(repository))
       .slice(0, RECENT_SHOWN);
     const sections = repositorySections(git.repositories(), git.repositoryGroups(), useForgeState.accounts(), useForgeState.orgsOf);
+    const closable = (key: string) => ({ key, open: git.closedSections.isOpen(key), toggle: () => git.closedSections.toggle(key) });
     return [
-      ...(recent.length > 0 ? [{ title: "Recent", items: recent.map(repository => repositoryRow(repository, `recent:${repository.id}`, false)) }] : []),
-      ...sections.map(section => ({ title: section.title, kind: section.kind, items: rowsOf(section.repositories) })),
+      ...(recent.length > 0 ? [{ title: "Recent", items: recent.map(repository => repositoryRow(repository, `recent:${repository.id}`, false)), closable: closable("recent") }] : []),
+      ...sections.map(section => ({ title: section.title, kind: section.kind, items: rowsOf(section.repositories), closable: closable(section.key) })),
     ];
   });
 

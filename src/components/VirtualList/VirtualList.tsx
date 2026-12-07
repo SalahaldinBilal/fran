@@ -17,6 +17,8 @@ export type VirtualListProps = {
   // A thin scrollbar drawn over the rows, shown while scrolling or hovered, instead of the native one beside them.
   floating?: boolean,
   multiselectable?: boolean,
+  // Rows may draw outside their own box, like while they slide.
+  unclipped?: boolean,
   onReady?: (scroll: VirtualScroll) => void,
   onKeyDown?: (event: KeyboardEvent) => void,
 };
@@ -52,7 +54,7 @@ function VirtualList(props: VirtualListProps) {
         <div class={styles.Canvas} style={{ height: `${scroll.canvasHeight()}px` }}>
           <For each={shown()}>
             {index => (
-              <div class={styles.Row} style={{ height: `${props.rowHeight}px`, transform: `translateY(${index * props.rowHeight + scroll.origin()}px)` }}>
+              <div class={[styles.Row, { [styles.Unclipped]: props.unclipped ?? false }]} style={{ height: `${props.rowHeight}px`, transform: `translateY(${index * props.rowHeight + scroll.origin()}px)` }}>
                 {props.children(() => index)}
               </div>
             )}

@@ -1,5 +1,21 @@
+import { createSignal } from "solid-js";
 import { ForgeAccount, Repository } from "@core/types";
 import { forgeOf } from "./forge";
+
+export type ClosedSections = { isOpen: (key: string) => boolean, toggle: (key: string) => void };
+
+// Which sections of a list are closed, by section key.
+export function createClosedSections(): ClosedSections {
+  const [closed, setClosed] = createSignal<ReadonlySet<string>>(new Set());
+  return {
+    isOpen: key => !closed().has(key),
+    toggle(key) {
+      const next = new Set(closed());
+      if (!next.delete(key)) next.add(key);
+      setClosed(next);
+    },
+  };
+}
 
 // How an account can see a repository: its own, through one of its organizations, or added to someone else's.
 export type Access = "personal" | "org" | "shared";

@@ -3,7 +3,8 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from
 import { FolderGit, Globe, Lock } from "@core/icons";
 import useGitState from "@core/states/gitState";
 import useForgeState from "@core/states/forgeState";
-import { repositorySections } from "@core/helpers/git/repositorySections";
+import { createClosedSections, repositorySections } from "@core/helpers/git/repositorySections";
+import SectionToggle, { SectionBody } from "@core/components/SectionToggle/SectionToggle";
 import { plural } from "@core/helpers";
 import { Included } from "@core/types";
 import Modal from "@core/components/Modal/Modal";
@@ -19,6 +20,7 @@ function AddRepositoriesModal() {
   const found = createMemo(() => shown()?.found ?? null);
   const [picked, setPicked] = createSignal<Set<string>>(new Set());
   const [adding, setAdding] = createSignal(false);
+  const closed = createClosedSections();
   const open = createMemo(() => found()?.repositories.filter(repository => !repository.added) ?? []);
   // By owner like the clone dialog, from each one's remote.
   const sections = createMemo(() => {
@@ -100,38 +102,44 @@ function AddRepositoriesModal() {
               <For each={sections()} keyed={section => section.key}>
                 {section => (
                   <>
-                    <div class={styles.Section}>
-                      <span class={styles.SectionName}>{section().title}</span>
-                      <Show when={section().kind}>{kind => <span class={styles.SectionKind}>{kind()}</span>}</Show>
-                    </div>
-                    <For each={section().repositories} keyed={repository => repository.path}>
-                      {repository => {
-                        const checked = createMemo<Included>(() => (repository().added || picked().has(repository().path) ? "all" : "none"));
-                        // Like the clone dialog: a lock for private, a globe for public, a folder when no account lists it.
-                        const hidden = createMemo(() => useForgeState.privacyOf(repository()));
-                        return (
-                          <div
-                            class={[styles.Row, { [styles.Added]: repository().added }]}
-                            onClick={() => {
-                              if (!repository().added) toggle(repository().path);
-                            }}
-                          >
-                            <CheckBox state={checked()} label={repository().added ? "Already in Fran" : repository().name} disabled={repository().added} onToggle={() => toggle(repository().path)} />
-                            <span class={[styles.Icon, { [styles.Private]: hidden() === true }]} ref={tooltip(() => (hidden() === null ? undefined : hidden() ? "Private" : "Public"))}>
-                              <Switch fallback={<FolderGit size={15} />}>
-                                <Match when={hidden() === true}><Lock size={15} /></Match>
-                                <Match when={hidden() === false}><Globe size={15} /></Match>
-                              </Switch>
-                            </span>
-                            <span class={styles.Name}>{repository().name}</span>
-                            <span class={styles.Where} ref={fullTextTooltip(() => repository().path)}>{relative(repository().path)}</span>
-                            <Show when={repository().added}>
-                              <span class={styles.Badge}>Added</span>
-                            </Show>
-                          </div>
-                        );
-                      }}
-                    </For>
+                    <SectionToggle
+                      class={styles.Section}
+                      title={section().title}
+                      kind={section().kind}
+                      open={closed.isOpen(section().key)}
+                      count={section().repositories.length}
+                      onToggle={() => closed.toggle(section().key)}
+                    />
+                    <SectionBody open={closed.isOpen(section().key)}>
+                      <For each={section().repositories} keyed={repository => repository.path}>
+                        {repository => {
+                          const checked = createMemo<Included>(() => (repository().added || picked().has(repository().path) ? "all" : "none"));
+                          // Like the clone dialog: a lock for private, a globe for public, a folder when no account lists it.
+                          const hidden = createMemo(() => useForgeState.privacyOf(repository()));
+                          return (
+                            <div
+                              class={[styles.Row, { [styles.Added]: repository().added }]}
+                              onClick={() => {
+                                if (!repository().added) toggle(repository().path);
+                              }}
+                            >
+                              <CheckBox state={checked()} label={repository().added ? "Already in Fran" : repository().name} disabled={repository().added} onToggle={() => toggle(repository().path)} />
+                              <span class={[styles.Icon, { [styles.Private]: hidden() === true }]} ref={tooltip(() => (hidden() === null ? undefined : hidden() ? "Private" : "Public"))}>
+                                <Switch fallback={<FolderGit size={15} />}>
+                                  <Match when={hidden() === true}><Lock size={15} /></Match>
+                                  <Match when={hidden() === false}><Globe size={15} /></Match>
+                                </Switch>
+                              </span>
+                              <span class={styles.Name}>{repository().name}</span>
+                              <span class={styles.Where} ref={fullTextTooltip(() => repository().path)}>{relative(repository().path)}</span>
+                              <Show when={repository().added}>
+                                <span class={styles.Badge}>Added</span>
+                              </Show>
+                            </div>
+                          );
+                        }}
+                      </For>
+                    </SectionBody>
                   </>
                 )}
               </For>

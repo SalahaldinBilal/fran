@@ -33,6 +33,10 @@
   left: 0;
   width: 100%;
   contain: strict;
+
+  &.Unclipped {
+    contain: size layout style;
+  }
 }
 
 // Lies over the rows. Shown while scrolling, or when the list or the bar itself is hovered.
