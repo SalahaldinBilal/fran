@@ -80,10 +80,39 @@ function TabStrip(props: TabStripProps) {
   let scroller!: HTMLDivElement;
   let gesture: DragGesture | null = null;
   let scrollFrame = 0;
+  // Which edges have tabs past them.
+  const [cut, setCut] = createSignal({ left: false, right: false }, { ownedWrite: true });
+  const sized = new ResizeObserver(measureCut);
+  onCleanup(() => sized.disconnect());
+
+  function measureCut() {
+    const left = scroller.scrollLeft > 1;
+    const right = scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1;
+    const now = untrack(cut);
+    if (now.left !== left || now.right !== right) setCut({ left, right });
+  }
+
+  createEffect(() => props.items.length, () => {
+    requestAnimationFrame(measureCut);
+  });
 
   createEffect(() => props.activeId, id => {
-    if (id) tabElements.get(id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // After layout, since a tab that just opened has no width yet.
+    if (id) requestAnimationFrame(() => reveal(id));
   });
+
+  // Scrolls the tab fully into view, clear of the faded edges.
+  function reveal(id: string) {
+    const tab = tabElements.get(id);
+    if (!tab) return;
+    const fade = parseFloat(getComputedStyle(scroller).getPropertyValue("--fade")) || 0;
+    const box = tab.getBoundingClientRect();
+    const start = box.left - scroller.getBoundingClientRect().left + scroller.scrollLeft;
+    const left = start - fade;
+    const right = start + box.width + fade - scroller.clientWidth;
+    if (scroller.scrollLeft > left) scroller.scrollLeft = left;
+    else if (scroller.scrollLeft < right) scroller.scrollLeft = right;
+  }
 
   props.onReady?.({ startRename: id => setRenaming(id) });
 
@@ -228,10 +257,14 @@ function TabStrip(props: TabStripProps) {
         <div class={styles.Leading} data-tauri-drag-region={dragAttribute()}>{props.leading}</div>
       </Show>
       <div
-        ref={scroller}
-        class={styles.Tabs}
+        ref={element => {
+          scroller = element;
+          sized.observe(element);
+        }}
+        class={[styles.Tabs, { [styles.CutLeft]: cut().left, [styles.CutRight]: cut().right }]}
         role="tablist"
         data-tauri-drag-region={dragAttribute()}
+        onScroll={measureCut}
         onWheel={event => {
           if (event.deltaY === 0) return;
           event.preventDefault();
@@ -245,7 +278,10 @@ function TabStrip(props: TabStripProps) {
             const closeLabel = createMemo(() => (item().modified ? `Close ${item().label}, which has unsaved changes` : `Close ${item().label}`));
             return (
               <div
-                ref={element => tabElements.set(id, element)}
+                ref={element => {
+                  tabElements.set(id, element);
+                  sized.observe(element);
+                }}
                 role="tab"
                 tabindex={0}
                 aria-selected={id === props.activeId ? "true" : "false"}

@@ -6,6 +6,7 @@
 }
 
 .Tabs {
+  --fade: 32px;
   display: flex;
   align-items: stretch;
   flex: 0 1 auto;
@@ -16,6 +17,19 @@
 
   &::-webkit-scrollbar {
     display: none;
+  }
+
+  // An edge with tabs past it fades out, so a cut tab reads as more to scroll to.
+  &.CutLeft {
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade));
+  }
+
+  &.CutRight {
+    mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+  }
+
+  &.CutLeft.CutRight {
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
   }
 }
 
@@ -74,6 +88,16 @@
 
   &:not(:has(.Close)) {
     padding-right: 14px;
+  }
+
+  // Only the active tab and one with unsaved changes keep room for the close button. The others add it at their end
+  // while hovered, so they take no more room than their label.
+  &:not(.Active):not(:hover):not(:focus-within):has(.Close:not(.HasModified)) {
+    padding-right: 14px;
+
+    .Close {
+      display: none;
+    }
   }
 
   // A layer over the background, so hover and active colors still show through.
