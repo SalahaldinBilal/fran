@@ -34,8 +34,6 @@ export type DiffCell = {
   carriageReturn: boolean,
   // The whole line's length in bytes, when only its start is here.
   cut: number | null,
-  // A changed line removed in one place and added in another.
-  moved: boolean,
 };
 
 export type DiffRowContent =

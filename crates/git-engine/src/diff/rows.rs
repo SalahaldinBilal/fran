@@ -71,8 +71,6 @@ pub struct Cell {
     pub carriage_return: bool,
     /// The whole line's length in bytes, when it's cut.
     pub cut: Option<u32>,
-    /// A changed line removed in one place and added in another.
-    pub moved: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -447,13 +445,8 @@ impl View {
         (offset < other.len() as u32).then_some(other.start + offset)
     }
 
-    /// A moved line keeps no word marks, since what it's paired with is another line.
     fn changed_cell(&self, new: bool, line: u32, marks: &[Range<usize>]) -> Cell {
-        let moved = self.diff.is_moved(new, line);
-        let text = if new { &self.diff.new } else { &self.diff.old };
-        let mut cell = self.cell(text, line, if moved { &[] } else { marks });
-        cell.moved = moved;
-        cell
+        self.cell(if new { &self.diff.new } else { &self.diff.old }, line, marks)
     }
 
     fn marks(&self, old: u32, new: u32) -> Option<(words::Marks, words::Marks)> {
@@ -476,7 +469,6 @@ impl View {
             no_newline: ending == Ending::None,
             carriage_return: ending == Ending::CrLf,
             cut: (end < bytes.len()).then_some(bytes.len() as u32),
-            moved: false,
         }
     }
 

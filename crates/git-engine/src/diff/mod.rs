@@ -51,25 +51,7 @@ pub struct Diff {
     pub changes: Vec<Change>,
     pub added: u32,
     pub removed: u32,
-    /// Worked out the first time a view asks, since most diffs made aren't drawn.
-    moved: std::sync::OnceLock<Moved>,
 }
-
-/// Lines removed in one place and added in another, the same apart from indentation. Ranges in order on each side.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Moved {
-    pub old: Vec<Range<u32>>,
-    pub new: Vec<Range<u32>>,
-}
-
-/// Past this many changed lines moves aren't looked for, since a diff that large is drawn in pieces anyway.
-const MOST_MOVE_LINES: u32 = 200_000;
-/// A run shorter than this, or with fewer letters and digits than that, is too likely to repeat by chance, like a
-/// closing brace and a blank line.
-const LEAST_MOVED_LINES: u32 = 3;
-const LEAST_MOVED_LETTERS: usize = 20;
-/// A line removed more often than this only continues a run, it doesn't start one.
-const MOST_RUN_STARTS: usize = 16;
 
 impl Diff {
     /// Takes as long as the text is large, so it belongs on a blocking thread.
@@ -77,101 +59,12 @@ impl Diff {
         let changes = changes(&old, &new, whitespace);
         let added = changes.iter().map(|change| change.new.len() as u32).sum();
         let removed = changes.iter().map(|change| change.old.len() as u32).sum();
-        Self { old, new, changes, added, removed, moved: std::sync::OnceLock::new() }
+        Self { old, new, changes, added, removed }
     }
 
     pub fn memory(&self) -> usize {
         self.old.memory() + self.new.memory() + self.changes.len() * size_of::<Change>()
     }
-
-    pub fn moved(&self) -> &Moved {
-        self.moved.get_or_init(|| find_moved(self))
-    }
-
-    /// Whether a changed line of the old side (`new` false) or the new side was moved.
-    pub fn is_moved(&self, new: bool, line: u32) -> bool {
-        let ranges = if new { &self.moved().new } else { &self.moved().old };
-        let at = ranges.partition_point(|range| range.end <= line);
-        ranges.get(at).is_some_and(|range| range.contains(&line))
-    }
-}
-
-/// Every added line is matched against the removed lines with the same content, indentation aside, and the longest
-/// run of lines that follow on both sides is taken. A block moved and re-indented counts, the same block re-indented
-/// where it was doesn't.
-fn find_moved(diff: &Diff) -> Moved {
-    if diff.added == 0 || diff.removed == 0 || diff.added + diff.removed > MOST_MOVE_LINES {
-        return Moved::default();
-    }
-    fn key(text: &Text, line: u32) -> &[u8] {
-        text.content(line).0.trim_ascii()
-    }
-    let (old_len, new_len) = (diff.old.len() as usize, diff.new.len() as usize);
-    // Which change each changed line is in, plus one, 0 for unchanged lines.
-    let mut old_change = vec![0u32; old_len];
-    let mut new_change = vec![0u32; new_len];
-    let mut removed: HashMap<&[u8], Vec<u32>> = HashMap::new();
-    for (index, change) in diff.changes.iter().enumerate() {
-        for line in change.old.clone() {
-            old_change[line as usize] = index as u32 + 1;
-            let content = key(&diff.old, line);
-            if !content.is_empty() {
-                removed.entry(content).or_default().push(line);
-            }
-        }
-        for line in change.new.clone() {
-            new_change[line as usize] = index as u32 + 1;
-        }
-    }
-    let mut old_moved = vec![false; old_len];
-    let mut new_moved = vec![false; new_len];
-    for change in &diff.changes {
-        let mut line = change.new.start;
-        while line < change.new.end {
-            let content = key(&diff.new, line);
-            let starts = removed.get(content).filter(|starts| !content.is_empty() && starts.len() <= MOST_RUN_STARTS);
-            let mut best = (0u32, 0u32);
-            for &old in starts.into_iter().flatten() {
-                let same_place = old_change[old as usize] == new_change[line as usize] && old - diff.changes[old_change[old as usize] as usize - 1].old.start == line - change.new.start;
-                if same_place {
-                    continue;
-                }
-                let mut length = 0;
-                while (line + length) < change.new.end
-                    && ((old + length) as usize) < old_len
-                    && old_change[(old + length) as usize] != 0
-                    && key(&diff.new, line + length) == key(&diff.old, old + length)
-                {
-                    length += 1;
-                }
-                if length > best.0 {
-                    best = (length, old);
-                }
-            }
-            let (length, old) = best;
-            let letters: usize = (line..line + length).map(|at| key(&diff.new, at).iter().filter(|byte| byte.is_ascii_alphanumeric()).count()).sum();
-            if length >= LEAST_MOVED_LINES && letters >= LEAST_MOVED_LETTERS {
-                new_moved[line as usize..(line + length) as usize].fill(true);
-                old_moved[old as usize..(old + length) as usize].fill(true);
-                line += length;
-            } else {
-                line += 1;
-            }
-        }
-    }
-    Moved { old: runs(&old_moved), new: runs(&new_moved) }
-}
-
-fn runs(marked: &[bool]) -> Vec<Range<u32>> {
-    let mut found: Vec<Range<u32>> = Vec::new();
-    for (line, _) in marked.iter().enumerate().filter(|(_, marked)| **marked) {
-        let line = line as u32;
-        match found.last_mut() {
-            Some(last) if last.end == line => last.end += 1,
-            _ => found.push(line..line + 1),
-        }
-    }
-    found
 }
 
 fn changes(old: &Text, new: &Text, whitespace: Whitespace) -> Vec<Change> {
@@ -502,36 +395,6 @@ pub(crate) mod tests {
 
     pub fn diff(old: &str, new: &str) -> Diff {
         Diff::compute(Text::new(old.into()), Text::new(new.into()), Whitespace::Show)
-    }
-
-    #[test]
-    fn a_function_moved_down_and_indented_is_moved_on_both_sides_and_its_new_lines_are_not() {
-        let helper = "function helper(value) {\n  const doubled = value * 2;\n  return doubled + offset;\n}\n";
-        let main = "function main() {\n  run();\n}\n";
-        let old = format!("{helper}\n{main}");
-        // Moved below main and into a namespace, so one level deeper, with a new line of its own after it.
-        let indented: String = helper.lines().map(|line| format!("  {line}\n")).collect();
-        let new = format!("{main}\nnamespace tools {{\n{indented}  export const added = true;\n}}\n");
-        let found = diff(&old, &new);
-        let moved = found.moved();
-        assert_eq!(moved.old, [0..4]);
-        assert_eq!(moved.new.len(), 1);
-        let shown: Vec<&str> = moved.new[0].clone().map(|line| std::str::from_utf8(found.new.content(line).0).unwrap().trim()).collect();
-        assert_eq!(shown, ["function helper(value) {", "const doubled = value * 2;", "return doubled + offset;", "}"]);
-        assert!(!found.is_moved(true, moved.new[0].end), "the export after it was added, not moved");
-    }
-
-    #[test]
-    fn short_runs_and_blocks_reindented_where_they_were_dont_count_as_moved() {
-        // Braces and blank lines repeat by chance.
-        let found = diff("a\n}\n\n}\nb\n", "b\n}\n\n}\na\n");
-        assert!(found.moved().new.is_empty());
-        // The same lines one level deeper, in their old place.
-        let block = "let first = compute(one);\nlet second = compute(two);\nlet third = compute(three);\n";
-        let indented: String = block.lines().map(|line| format!("    {line}\n")).collect();
-        let found = diff(&format!("start\n{block}end\n"), &format!("start\n{indented}end\n"));
-        assert_eq!(found.changes.len(), 1);
-        assert!(found.moved().old.is_empty() && found.moved().new.is_empty());
     }
 
     /// Small numbers without a crate for them.

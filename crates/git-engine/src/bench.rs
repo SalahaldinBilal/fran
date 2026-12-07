@@ -237,16 +237,6 @@ async fn bench_large_diffs() {
     View::new(diff, OPTIONS).rows(0, 200);
     report.check("under 1 MB, to the first rows", start.elapsed(), 30);
 
-    // The second half of a file moved above the first, the most moved lines looked at: 100,000 changed ones.
-    let lines: Vec<String> = (0..100_000).map(|number| line(number, "compute")).collect();
-    let (first, second) = lines.split_at(50_000);
-    let (old, new) = (lines.concat().into_bytes(), [second, first].concat().concat().into_bytes());
-    let diff = Arc::new(Diff::compute(Text::new(old), Text::new(new), Whitespace::Show));
-    let start = Instant::now();
-    View::new(diff.clone(), OPTIONS).rows(0, 200);
-    report.check("100,000 lines, half moved, finding the moves and the first rows", start.elapsed(), 200);
-    assert_eq!(diff.moved().new.iter().map(|range| range.len()).sum::<usize>(), (diff.added) as usize);
-
     // Unique lines with changes between them, which histogram takes the square of the lines for when it's whole.
     let every_third = |lines: usize| {
         let old = (0..lines).map(|number| line(number, "compute")).collect::<String>().into_bytes();

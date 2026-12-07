@@ -718,20 +718,15 @@ function DiffBody(props: DiffBodyProps) {
           ]
           : [numbers(row, content.old, content.cell.line, "", "", null), <Code row={row} cell={content.cell} side="new" tone="" />];
       case "removed":
-        return [numbers(row, content.cell.line, null, "-", toneOf(styles.Removed, content.cell), null), <Code row={row} cell={content.cell} side="old" tone={toneOf(styles.Removed, content.cell)} />];
+        return [numbers(row, content.cell.line, null, "-", styles.Removed, null), <Code row={row} cell={content.cell} side="old" tone={styles.Removed} />];
       case "added":
-        return [numbers(row, null, content.cell.line, "+", toneOf(styles.Added, content.cell), null), <Code row={row} cell={content.cell} side="new" tone={toneOf(styles.Added, content.cell)} />];
+        return [numbers(row, null, content.cell.line, "+", styles.Added, null), <Code row={row} cell={content.cell} side="new" tone={styles.Added} />];
       case "pair":
         return [
-          half(row, content.old, "old", content.old?.line ?? 0, "-", toneOf(styles.Removed, content.old)),
-          half(row, content.new, "new", content.new?.line ?? 0, "+", toneOf(styles.Added, content.new)),
+          half(row, content.old, "old", content.old?.line ?? 0, "-", styles.Removed),
+          half(row, content.new, "new", content.new?.line ?? 0, "+", styles.Added),
         ];
     }
-  }
-
-  // Lines moved from one place to another keep their side's tone, tinted so the pair can be told from a real change.
-  function toneOf(base: string, cell: DiffCell | null): string {
-    return cell?.moved ? `${base} ${styles.Moved}` : base;
   }
 
   // A conflict marker line keeps its numbers and shows a label instead of the marker.

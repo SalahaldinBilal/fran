@@ -102,11 +102,6 @@
     background-color: var(--diff-removed-gutter);
     color: var(--text-muted);
   }
-
-  &.Moved {
-    background-color: var(--diff-moved-gutter);
-    box-shadow: inset 2px 0 0 var(--diff-moved-edge);
-  }
 }
 
 .Number {
@@ -154,10 +149,6 @@
 
   &.Removed {
     background-color: var(--diff-removed);
-  }
-
-  &.Moved {
-    background-color: var(--diff-moved);
   }
 }
 
