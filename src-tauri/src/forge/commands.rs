@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use zeroize::Zeroizing;
 
-use super::accounts::{AccountStore, AccountsFile, ForgeAccount, GitProfile, TOKEN_SLOT, TokenKind, owner, token};
+use super::accounts::{AccountStore, AccountsFile, ForgeAccount, GitProfile, TokenKind, owner, save_grant, token};
 use super::avatars::Avatars;
-use super::github::{self, Endpoints, GitHub, Poll};
+use super::github::{self, Endpoints, GitHub, Grant, Poll};
 use super::http::Kept;
 use super::{BranchAccess, Forge, ForgeKind, ForgeRepo, ForgeUser, Issue, NewRepo, RepoRef, SigningKeyAdded, account_for, host_of, kind_of, repo_ref};
 use crate::error::{AppError, AppResult};
@@ -85,18 +85,11 @@ pub async fn forge_accounts(accounts: State<'_, Arc<AccountStore>>, vault: State
 }
 
 /// Saves the account behind a token, or gives an account already saved for that login its new token.
-fn save_account(accounts: &AccountStore, vault: &Vault, kind: ForgeKind, host: &str, user: ForgeUser, token: &str, token_kind: TokenKind) -> AppResult<ForgeAccount> {
+fn save_account(accounts: &AccountStore, vault: &Vault, kind: ForgeKind, host: &str, user: ForgeUser, grant: &Grant, token_kind: TokenKind) -> AppResult<ForgeAccount> {
     let existing = accounts.read(|file| file.accounts.iter().find(|account| account.host == host && account.login.eq_ignore_ascii_case(&user.login)).cloned())?;
-    let account = ForgeAccount {
-        id: existing.map(|account| account.id).unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-        kind,
-        host: host.to_string(),
-        login: user.login,
-        name: user.name,
-        avatar_url: user.avatar_url,
-        token_kind,
-    };
-    vault.set(&owner(&account.id).secret_id(TOKEN_SLOT), token)?;
+    let id = existing.map(|account| account.id).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let token_expires_at = save_grant(vault, &id, grant)?;
+    let account = ForgeAccount { id, kind, host: host.to_string(), login: user.login, name: user.name, avatar_url: user.avatar_url, token_kind, token_expires_at };
     let saved = account.clone();
     accounts.update(move |file| {
         match file.accounts.iter_mut().find(|known| known.id == saved.id) {
@@ -123,7 +116,7 @@ pub async fn forge_add_token(
     }
     let forge = GitHub::new(Endpoints::for_host(&host), Some(token.clone()), None, forges.kept.clone())?;
     let user = forge.viewer().await.map_err(|error| if error.message.contains("didn't accept") { AppError::general("GitHub didn't accept that token") } else { error })?;
-    save_account(&accounts, &vault, ForgeKind::Github, &host, user, &token, TokenKind::Pasted)
+    save_account(&accounts, &vault, ForgeKind::Github, &host, user, &Grant { token, refresh: None, expires_in: None }, TokenKind::Pasted)
 }
 
 #[derive(Serialize)]
@@ -163,7 +156,7 @@ pub async fn forge_device_finish(forges: State<'_, Arc<Forges>>, accounts: State
         }
         tokio::time::sleep(Duration::from_secs(interval)).await;
         let polled = github::device_poll(&web, github::CLIENT_ID, &device_code).await;
-        let token = match polled {
+        let grant = match polled {
             Ok(Poll::Waiting) => continue,
             Ok(Poll::SlowDown) => {
                 if let Ok(mut pending) = forges.pending.lock()
@@ -173,7 +166,7 @@ pub async fn forge_device_finish(forges: State<'_, Arc<Forges>>, accounts: State
                 }
                 continue;
             }
-            Ok(Poll::Token(token)) => token,
+            Ok(Poll::Token(grant)) => grant,
             Err(error) => {
                 forges.pending.lock().ok().map(|mut pending| pending.remove(&id));
                 return Err(error);
@@ -183,8 +176,8 @@ pub async fn forge_device_finish(forges: State<'_, Arc<Forges>>, accounts: State
         if cancelled {
             return Ok(None);
         }
-        let user = GitHub::new(Endpoints::for_host(&host), Some(token.clone()), None, forges.kept.clone())?.viewer().await?;
-        return save_account(&accounts, &vault, ForgeKind::Github, &host, user, &token, TokenKind::Device).map(Some);
+        let user = GitHub::new(Endpoints::for_host(&host), Some(grant.token.clone()), None, forges.kept.clone())?.viewer().await?;
+        return save_account(&accounts, &vault, ForgeKind::Github, &host, user, &grant, TokenKind::Device).map(Some);
     }
 }
 

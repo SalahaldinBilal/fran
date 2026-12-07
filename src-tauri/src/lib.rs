@@ -112,7 +112,8 @@ pub fn run() {
             let git_local = Arc::new(git_store::GitLocalStore::load(data_dir.join("git_local.json")));
             let accounts = Arc::new(forge::accounts::AccountStore::load(data_dir.join("git_accounts.json")).watched());
             secrets::install(secrets_store.clone());
-            forge::accounts::install(accounts.clone());
+            forge::accounts::install(accounts.clone(), vault.clone());
+            tauri::async_runtime::spawn(forge::accounts::keep_fresh());
             let sync_engine = sync::engine::Engine::new(
                 sync::items::Stores {
                     connections: store.clone(),

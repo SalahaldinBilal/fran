@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Using GitHub refresh tokens properly.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

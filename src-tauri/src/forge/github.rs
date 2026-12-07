@@ -423,11 +423,33 @@ pub struct DeviceCode {
     pub expires_in: u64,
 }
 
+/// What signing in or refreshing gives. An app with expiring tokens also gives a refresh token.
+pub struct Grant {
+    pub token: Zeroizing<String>,
+    pub refresh: Option<Zeroizing<String>>,
+    pub expires_in: Option<u64>,
+}
+
 pub enum Poll {
     Waiting,
     /// GitHub asks to wait longer between tries.
     SlowDown,
-    Token(Zeroizing<String>),
+    Token(Grant),
+}
+
+fn grant_of(answer: &Value) -> Option<Grant> {
+    Some(Grant {
+        token: Zeroizing::new(text(answer, "access_token")?),
+        refresh: text(answer, "refresh_token").map(Zeroizing::new),
+        expires_in: answer.get("expires_in").and_then(Value::as_u64),
+    })
+}
+
+/// A new token from a refresh token. None when GitHub turns the refresh token down.
+pub async fn refresh(web: &str, client_id: &str, refresh_token: &str) -> AppResult<Option<Grant>> {
+    let mut url = Url::parse(&format!("{}/login/oauth/access_token", web.trim_end_matches('/'))).map_err(|error| AppError::general(error.to_string()))?;
+    url.query_pairs_mut().append_pair("client_id", client_id).append_pair("grant_type", "refresh_token").append_pair("refresh_token", refresh_token);
+    Ok(grant_of(&Client::new(None, String::new(), USER_AGENT)?.post_form(url).await?))
 }
 
 pub async fn device_start(web: &str, client_id: &str) -> AppResult<DeviceCode> {
@@ -453,8 +475,8 @@ pub async fn device_poll(web: &str, client_id: &str, device_code: &str) -> AppRe
     let mut url = Url::parse(&format!("{}/login/oauth/access_token", web.trim_end_matches('/'))).map_err(|error| AppError::general(error.to_string()))?;
     url.query_pairs_mut().append_pair("client_id", client_id).append_pair("device_code", device_code).append_pair("grant_type", "urn:ietf:params:oauth:grant-type:device_code");
     let answer = Client::new(None, String::new(), USER_AGENT)?.post_form(url).await?;
-    if let Some(token) = text(&answer, "access_token") {
-        return Ok(Poll::Token(Zeroizing::new(token)));
+    if let Some(grant) = grant_of(&answer) {
+        return Ok(Poll::Token(grant));
     }
     match text(&answer, "error").as_deref() {
         Some("authorization_pending") => Ok(Poll::Waiting),

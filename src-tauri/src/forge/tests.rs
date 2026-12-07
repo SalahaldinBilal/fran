@@ -294,7 +294,7 @@ async fn signing_in_through_the_browser_waits_slows_down_and_then_gets_the_token
     assert!(matches!(github::device_poll(&url, "the-client", &code.device_code).await.unwrap(), Poll::Waiting));
     assert!(matches!(github::device_poll(&url, "the-client", &code.device_code).await.unwrap(), Poll::SlowDown));
     match github::device_poll(&url, "the-client", &code.device_code).await.unwrap() {
-        Poll::Token(token) => assert_eq!(token.as_str(), TOKEN),
+        Poll::Token(grant) => assert_eq!(grant.token.as_str(), TOKEN),
         _ => panic!("no token"),
     }
 

@@ -31,8 +31,8 @@ pub struct Failure {
 
 pub struct Client {
     http: reqwest::Client,
-    token: Option<Zeroizing<String>>,
-    /// Which account's answers these are.
+    token: Mutex<Option<Zeroizing<String>>>,
+    /// Which account's answers these are, and whose token is refreshed when it's turned down.
     owner: String,
     user_agent: &'static str,
 }
@@ -61,7 +61,18 @@ fn header_number(headers: &HeaderMap, name: &str) -> Option<i64> {
 impl Client {
     pub fn new(token: Option<Zeroizing<String>>, owner: String, user_agent: &'static str) -> AppResult<Self> {
         let http = reqwest::Client::builder().timeout(TIMEOUT).build().map_err(|error| AppError::general(error.to_string()))?;
-        Ok(Self { http, token, owner, user_agent })
+        Ok(Self { http, token: Mutex::new(token), owner, user_agent })
+    }
+
+    fn token(&self) -> Option<Zeroizing<String>> {
+        self.token.lock().ok().and_then(|token| token.clone())
+    }
+
+    /// After a 401: whether the account has a new token to try with.
+    async fn refreshed(&self, used: &Option<Zeroizing<String>>) -> bool {
+        let (Some(used), false) = (used, self.owner.is_empty()) else { return false };
+        let Some(fresh) = super::accounts::refreshed(&self.owner, used).await else { return false };
+        self.token.lock().map(|mut token| *token = Some(fresh)).is_ok()
     }
 
     /// One page, from the kept answers when the forge says nothing changed.
@@ -69,9 +80,11 @@ impl Client {
         let key = format!("{}\n{url}", self.owner);
         let cached = (method == Method::GET).then(|| kept.answers.lock().ok().and_then(|answers| answers.get(&key).cloned())).flatten();
         let mut waited = false;
+        let mut retried = false;
         loop {
             let mut request = self.http.request(method.clone(), url).header("Accept", "application/vnd.github+json").header("User-Agent", self.user_agent);
-            if let Some(token) = &self.token {
+            let token = self.token();
+            if let Some(token) = &token {
                 request = request.bearer_auth(token.as_str());
             }
             if let Some((etag, ..)) = &cached {
@@ -87,6 +100,10 @@ impl Client {
                 && let Some((_, body, next)) = cached.clone()
             {
                 return Ok(Page { body, next });
+            }
+            if status == StatusCode::UNAUTHORIZED && !retried && self.refreshed(&token).await {
+                retried = true;
+                continue;
             }
             let limited = status == StatusCode::TOO_MANY_REQUESTS || (status == StatusCode::FORBIDDEN && (header_number(&headers, "x-ratelimit-remaining") == Some(0) || headers.contains_key(RETRY_AFTER)));
             if limited {
@@ -136,7 +153,7 @@ impl Client {
 
     fn request(&self, method: Method, url: &str, with_token: bool) -> reqwest::RequestBuilder {
         let request = self.http.request(method, url).header("User-Agent", self.user_agent);
-        match &self.token {
+        match self.token() {
             Some(token) if with_token => request.bearer_auth(token.as_str()),
             _ => request,
         }

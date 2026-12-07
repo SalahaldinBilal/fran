@@ -182,7 +182,7 @@ fn describe(vault_id: &str, stores: &Stores) -> SavedSecret {
             SecretOwner::ForgeAccount(id.to_string()),
             SecretGroup::ForgeAccount,
             stores.accounts.account(id).map(|account| format!("{} on {}", account.login, account.host)),
-            "Token".to_string(),
+            if slot == crate::forge::accounts::REFRESH_SLOT { "Refresh token" } else { "Token" }.to_string(),
         ),
         _ => return unknown(),
     };
