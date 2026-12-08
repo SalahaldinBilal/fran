@@ -109,6 +109,14 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
     return `${moved}, ${short(props.old)} to ${short(changes.range.split("..")[1] ?? null)}${changes.onRemote || changes.back ? "" : ", not on its remote yet"}`;
   });
 
+  // Only when the submodule sits on another commit, and never when that would strand commits that are only here.
+  const canReset = createMemo(() => {
+    const changes = found();
+    if (!changes?.setUp || !props.old) return false;
+    if (changes.missing.length > 0) return true;
+    return changes.commits.length > 0 && (changes.back || changes.onRemote);
+  });
+
   function open() {
     void git.openSubmodule(props.tabId, props.path);
   }
@@ -137,10 +145,16 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
               Open
             </Button>
           </Show>
-          <Button size="sm" onClick={() => void git.updateSubmodules(props.tabId, [props.path])}>
-            <RefreshCw size={14} />
-            {found()?.setUp === false ? "Set up" : "Update to the recorded commit"}
-          </Button>
+          <Show when={found()?.setUp === false || canReset()}>
+            <Button
+              size="sm"
+              tooltip={found()?.setUp === false ? undefined : `Puts ${props.path} back on ${short(props.old)}, the commit this repository has for it`}
+              onClick={event => void (found()?.setUp === false ? git.updateSubmodules(props.tabId, [props.path]) : git.checkOutRecordedCommit(props.tabId, props.path, event))}
+            >
+              <RefreshCw size={14} />
+              {found()?.setUp === false ? "Set up" : `Check out ${short(props.old)}`}
+            </Button>
+          </Show>
         </Show>
       </div>
       <Switch>

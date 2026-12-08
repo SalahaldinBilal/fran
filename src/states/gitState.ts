@@ -1413,6 +1413,18 @@ function useGitStateInner() {
     refreshSubmodules(tabId);
   }
 
+  async function checkOutRecordedCommit(tabId: string, path: string, event?: MouseEvent) {
+    if (!skipsConfirm(event)) {
+      const confirmed = await usePromptState.confirm({
+        title: `Check out the commit this repository has for ${path}?`,
+        message: "It leaves the commit it's on now. Commits made there stay on their branch, or only in its reflog when they're on none.",
+        confirmLabel: "Check out",
+      });
+      if (!confirmed) return;
+    }
+    await updateSubmodules(tabId, [path]);
+  }
+
   async function addSubmodule(tabId: string) {
     const url = await usePromptState.askForText({ title: "Add a submodule", label: "Address of its repository", initial: "", confirmLabel: "Next" });
     if (!url?.trim()) return;
@@ -3498,6 +3510,7 @@ function useGitStateInner() {
     moveWorktree,
     pruneWorktrees,
     updateSubmodules,
+    checkOutRecordedCommit,
     openSubmodule,
     addSubmodule,
     removeSubmodule,

@@ -125,7 +125,9 @@ function RepoPicker(props: { tabId: string }) {
     } else if (isOpen(repositoryId, parent)) {
       const path = child.label;
       items.push(
-        { label: child.setUp ? "Update to the recorded commit" : "Set up", icon: RefreshCw, onSelect: () => void git.updateSubmodules(props.tabId, [path]) },
+        child.setUp
+          ? { label: "Check out the commit this repository has", icon: RefreshCw, onSelect: event => void git.checkOutRecordedCommit(props.tabId, path, event) }
+          : { label: "Set up", icon: RefreshCw, onSelect: () => void git.updateSubmodules(props.tabId, [path]) },
         { label: "Change its address", icon: Pencil, onSelect: () => void git.setSubmoduleUrl(props.tabId, path, null) },
         { label: "Branch it follows", icon: GitBranch, onSelect: () => void git.setSubmoduleBranch(props.tabId, path, null) },
         { separator: true },

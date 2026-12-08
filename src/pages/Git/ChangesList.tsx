@@ -457,7 +457,7 @@ function ChangesList(props: { tabId: string }) {
     if (row.submodule) {
       items.push(
         { label: "Open the submodule", icon: Box, onSelect: () => void git.openSubmodule(props.tabId, row.path) },
-        { label: "Update to the recorded commit", icon: RefreshCw, onSelect: () => void git.updateSubmodules(props.tabId, [row.path]) },
+        { label: "Check out the commit this repository has", icon: RefreshCw, onSelect: event => void git.checkOutRecordedCommit(props.tabId, row.path, event) },
         { separator: true },
       );
     }
