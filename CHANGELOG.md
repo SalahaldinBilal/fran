@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-08
+
 ### Added
 
 - "Undo commit" on the newest commit in History, like GitHub Desktop: the commit leaves the branch, its changes are back in Changes and its message in the commit box. A pushed commit asks first.
