@@ -240,9 +240,17 @@ impl Checkout {
         followed.or_else(|| remotes.first().map(|remote| remote.name.clone()))
     }
 
-    /// The commits on HEAD that what the current branch follows doesn't have, newest first, at most `limit`.
+    /// The commits on HEAD that what the current branch follows doesn't have, or no remote branch has when it follows
+    /// nothing, like GitHub Desktop. Newest first, at most `limit`.
     pub async fn unpushed(&self, limit: usize) -> GitResult<Vec<String>> {
-        let text = self.command().arg("rev-list").arg(format!("--max-count={limit}")).args(["@{upstream}..HEAD", "--"]).background().text().await?;
+        let range: &[&str] = if self.upstream_of_current().is_some() {
+            &["@{upstream}..HEAD"]
+        } else if self.snapshot().branch.name.is_some() && !self.remotes().is_empty() {
+            &["HEAD", "--not", "--remotes"]
+        } else {
+            return Ok(Vec::new());
+        };
+        let text = self.command().arg("rev-list").arg(format!("--max-count={limit}")).args(range).arg("--").background().text().await?;
         Ok(text.lines().map(str::to_string).collect())
     }
 

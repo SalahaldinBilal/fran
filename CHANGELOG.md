@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Creating a branch with changed files now asks whether to bring them or stash them, like switching does.
 - The commit summary is spell checked, like the description.
 - A changed submodule's "Update to the recorded commit" button is now "Check out" with the commit's id, and it's gone when the submodule only has work that isn't committed or commits that aren't on its remote. It asks before checking out, from its menus too.
+- History marks the commits of a branch that isn't pushed yet as not pushed, the ones no remote branch has.
 - Repositories in the picker's Recent section have the arrow that shows their worktrees and submodules.
 
 ## [0.5.1] - 2026-12-07

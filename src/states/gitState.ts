@@ -987,7 +987,7 @@ function useGitStateInner() {
   async function loadUnpushed(tabId: string) {
     const checkout = tab(tabId)?.checkout;
     const branch = tab(tabId)?.status?.branch;
-    const ids = checkout && branch?.upstream && (branch.ahead ?? 0) > 0 ? await safeInvoke("git_unpushed_commits", { checkout }).catch(() => []) : [];
+    const ids = checkout && branch?.name && (!branch.upstream || (branch.ahead ?? 0) > 0) ? await safeInvoke("git_unpushed_commits", { checkout }).catch(() => []) : [];
     if (tab(tabId)?.checkout !== checkout) return;
     setTab(tabId, state => {
       state.unpushed = Object.fromEntries(ids.map(id => [id, true]));
