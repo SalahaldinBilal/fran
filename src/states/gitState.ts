@@ -3005,7 +3005,7 @@ function useGitStateInner() {
   async function createBranch(tabId: string, start: string | null = null) {
     const title = start ? `New branch from ${start.slice(0, 7)}` : "New branch";
     const name = await usePromptState.askForText({ title, label: "Name", initial: "", confirmLabel: "Create" });
-    if (!name?.trim()) return;
+    if (!name?.trim() || !await settleChanges(tabId, name.trim())) return;
     await run(tabId, { kind: "branch", label: `Creating ${name.trim()}` }, checkout => safeInvoke("git_create_branch", { checkout, name: name.trim(), start }));
   }
 

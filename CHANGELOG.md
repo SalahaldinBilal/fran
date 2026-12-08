@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Creating a branch with changed files now asks whether to bring them or stash them, like switching does.
+
 ## [0.5.1] - 2026-12-07
 
 ### Added
