@@ -79,8 +79,15 @@ function RepositoriesPanel(props: PanelProps) {
     if (!needle) return all();
     return all().filter(repository => [repository.name, repository.path ?? ""].some(text => text.toLowerCase().includes(needle)));
   });
-  // Fran's groups, then by owner like the clone dialog, then the ones on no forge.
-  const sections = createMemo(() => repositorySections(filtered(), git.repositoryGroups(), useForgeState.accounts(), useForgeState.orgsOf));
+  // The last opened ones, then Fran's groups, then by owner like the clone dialog, then the ones on no forge.
+  const sections = createMemo(() => {
+    const shown = new Set(filtered());
+    const recent = git.recentRepositories().filter(repository => shown.has(repository));
+    return [
+      ...(recent.length > 0 ? [{ key: "recent", title: "Recent", kind: null, repositories: recent }] : []),
+      ...repositorySections(filtered(), git.repositoryGroups(), useForgeState.accounts(), useForgeState.orgsOf),
+    ];
+  });
   const count = createMemo(() => (all().length > 0 ? all().length : null));
 
   return (

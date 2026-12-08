@@ -3,7 +3,6 @@ import { Show, createMemo, createSignal } from "solid-js";
 import { Box, ChevronDown, Download, FolderGit, FolderInput, FolderPlus, FolderTree, GitBranch, GitFork, Globe, Info, Lock, LockOpen, Pencil, Plus, RefreshCw, Server, Trash2 } from "@core/icons";
 import useGitState, { Inside } from "@core/states/gitState";
 import useForgeState from "@core/states/forgeState";
-import useSettingsState from "@core/states/settingsState";
 import { repositorySections } from "@core/helpers/git/repositorySections";
 import { Repository, RepositoryChild } from "@core/types";
 import useContextMenuState, { MenuItem } from "@core/states/contextMenuState";
@@ -14,7 +13,6 @@ import PickerPopover, { PickerGroup, PickerItem } from "./PickerPopover";
 import { repositoryMenuItems } from "./repositoryMenu";
 
 const MENU_GAP = 4;
-const RECENT_SHOWN = 5;
 
 // Opens a menu right under the element, wherever on it the click landed. `centered` lines up their middles, and `below`
 // is what the menu goes under when that's lower, like the panel the element sits in.
@@ -197,10 +195,7 @@ function RepoPicker(props: { tabId: string }) {
 
   // The last opened repositories first, then Fran's groups, then by owner like the clone dialog, then the ones on no forge.
   const groups = createMemo<PickerGroup[]>(() => {
-    const recent = useSettingsState.settings.recentConnections
-      .flatMap(item => (item.kind === "git" ? [git.repository(item.id)] : []))
-      .filter((repository): repository is Repository => Boolean(repository))
-      .slice(0, RECENT_SHOWN);
+    const recent = git.recentRepositories();
     const sections = repositorySections(git.repositories(), git.repositoryGroups(), useForgeState.accounts(), useForgeState.orgsOf);
     const closable = (key: string) => ({ key, open: git.closedSections.isOpen(key), toggle: () => git.closedSections.toggle(key) });
     return [

@@ -6,8 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- "Undo commit" on the newest commit in History, like GitHub Desktop: the commit leaves the branch, its changes are back in Changes and its message in the commit box. A pushed commit asks first.
+- Home's Repositories panel has a Recent section with the last opened repositories, like the repository picker.
+
+### Changed
+
+- New pull request works like GitHub Desktop's preview: pick the branch it goes into (searchable, with the default and recent branches first), see the commits and every changed file with its diff, then finish it on GitHub's own page.
+
 ### Fixed
 
+- A submodule with only changes inside it can't be checked for the commit, since the commit can't take them. One that moved to a new commit and has changes inside shows partly checked, like GitHub Desktop, and so do the folders it's in.
 - Creating a branch with changed files now asks whether to bring them or stash them, like switching does.
 - The commit summary is spell checked, like the description.
 - A changed submodule's "Update to the recorded commit" button is now "Check out" with the commit's id, and it's gone when the submodule only has work that isn't committed or commits that aren't on its remote. It asks before checking out, from its menus too.

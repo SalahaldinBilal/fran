@@ -1,26 +1,23 @@
-import styles from "./GitForm.module.scss";
 import requestStyles from "./Requests.module.scss";
-import { For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
+import selectStyles from "@core/components/Select/Select.module.scss";
+import { Show, createEffect, createMemo, createSignal } from "solid-js";
+import { ChevronDown, ExternalLink, GitBranch } from "@core/icons";
 import useGitState from "@core/states/gitState";
 import useChangeRequestState from "@core/states/changeRequestState";
+import useToastState from "@core/states/toastState";
 import { forgeModule } from "@core/forges";
-import { ForgeLabel } from "@core/types";
+import { safeInvoke } from "@core/helpers/safeInvoke";
+import { plainRemote } from "@core/helpers/git/forge";
+import { formatAgo, plural } from "@core/helpers";
 import Modal from "@core/components/Modal/Modal";
 import Button from "@core/components/Button/Button";
-import Field from "@core/components/Field/Field";
-import Input from "@core/components/Input/Input";
-import Select, { SelectItem } from "@core/components/Select/Select";
-import Switch from "@core/components/Switch/Switch";
-import { LabelChip } from "./requestParts";
+import PickerPopover, { PickerGroup, PickerItem } from "./PickerPopover";
+import ComparePane from "./ComparePane";
 
 const DEFAULT_BASES = ["main", "master", "develop", "trunk"];
+const RECENT_SHOWN = 5;
 
-// A branch name read as words, like "fix-login-page" as "Fix login page".
-function titleFromBranch(branch: string): string {
-  const words = branch.split("/").pop()?.replace(/[-_]+/g, " ").trim() ?? "";
-  return words ? words[0].toUpperCase() + words.slice(1) : "";
-}
-
+// Like GitHub Desktop's preview: what the pushed branch would bring into the base, and the forge's own page to open it.
 function CreateRequestModal() {
   const git = useGitState;
   const requests = useChangeRequestState;
@@ -29,125 +26,127 @@ function CreateRequestModal() {
   const words = createMemo(() => (info() ? forgeModule(info()!.kind) : null));
   const tab = createMemo(() => (tabId() ? git.tab(tabId()!) : undefined));
   const upstream = createMemo(() => (tabId() ? requests.upstreamOf(tabId()!) : null));
-  const [title, setTitle] = createSignal("");
-  const [body, setBody] = createSignal("");
-  const [base, setBase] = createSignal("");
-  const [draft, setDraft] = createSignal(false);
-  const [reviewers, setReviewers] = createSignal("");
-  const [labels, setLabels] = createSignal<ForgeLabel[]>([]);
-  const [chosen, setChosen] = createSignal<string[]>([]);
-  const [saving, setSaving] = createSignal(false);
-  // The base's branches on the remote the change requests are on.
-  const bases = createMemo<SelectItem<string>[]>(() => {
+  const [picked, setPicked] = createSignal<string | null>(null);
+  const [choosing, setChoosing] = createSignal(false);
+  let anchor!: HTMLDivElement;
+
+  // The branches on the remote the change requests are on, newest first.
+  const bases = createMemo(() => {
     const remote = info()?.remote;
     if (!remote) return [];
     return (tab()?.branches ?? [])
       .filter(branch => branch.remote && branch.name.startsWith(`${remote}/`) && !branch.name.endsWith("/HEAD"))
-      .map(branch => branch.name.slice(remote.length + 1))
-      .filter(name => name !== upstream()?.branch)
-      .map(name => ({ value: name, label: name }));
+      .map(branch => ({ name: branch.name.slice(remote.length + 1), committedAt: branch.committedAt }))
+      .filter(branch => branch.name !== upstream()?.branch)
+      .sort((a, b) => b.committedAt - a.committedAt);
   });
-  const ready = createMemo(() => !saving() && title().trim() !== "" && base() !== "" && upstream() !== null);
+  const defaultBase = createMemo(() => DEFAULT_BASES.find(name => bases().some(branch => branch.name === name)) ?? bases()[0]?.name ?? "");
+  const base = createMemo(() => picked() ?? defaultBase());
+  const compare = createMemo(() => tab()?.compare ?? null);
+  const ahead = createMemo(() => compare()?.result?.aheadTotal ?? 0);
+
+  const summary = createMemo(() => {
+    const head = upstream();
+    if (!head) return "This branch isn't pushed yet";
+    if (compare()?.error) return compare()!.error!;
+    if (!compare()?.result) return "";
+    if (ahead() === 0) return `${base()} already has every commit of ${head.branch}`;
+    return `${plural(ahead(), "commit")} from ${head.branch} into ${base()}`;
+  });
+
+  const groups = createMemo<PickerGroup[]>(() => {
+    function item(branch: { name: string, committedAt: number }): PickerItem {
+      return { id: branch.name, label: branch.name, icon: GitBranch, current: branch.name === base(), hint: () => formatAgo(branch.committedAt * 1000), onSelect: () => setPicked(branch.name) };
+    }
+    const others = bases().filter(branch => branch.name !== defaultBase());
+    const fallback = bases().find(branch => branch.name === defaultBase());
+    return [
+      ...(fallback ? [{ title: "Default branch", items: [item(fallback)] }] : []),
+      { title: "Recent", items: others.slice(0, RECENT_SHOWN).map(item) },
+      { title: "Other branches", items: others.slice(RECENT_SHOWN).map(item) },
+    ];
+  });
 
   createEffect(tabId, opened => {
     if (!opened) return;
-    const branch = git.tab(opened)?.status?.branch;
-    const ahead = branch?.ahead ?? 0;
-    const latest = git.tab(opened)?.commits?.[0]?.subject;
-    setTitle(ahead === 1 && latest ? latest : titleFromBranch(branch?.name ?? ""));
-    setBody("");
-    setDraft(false);
-    setReviewers("");
-    setChosen([]);
-    setBase("");
+    setPicked(null);
     void git.loadBranches(opened);
-    void requests.template(opened).then(text => {
-      if (requests.createFor() === opened && text && !body()) setBody(text);
-    });
-    void requests.loadLabels(opened).then(found => {
-      if (requests.createFor() === opened) setLabels(found);
-    });
   });
 
-  // The usual default branch once the remote's branches are known.
-  createEffect(bases, list => {
-    if (untrack(base) || list.length === 0) return;
-    setBase(DEFAULT_BASES.find(name => list.some(item => item.value === name)) ?? list[0].value);
-  });
-
-  function toggle(name: string) {
-    setChosen(current => (current.includes(name) ? current.filter(item => item !== name) : [...current, name]));
-  }
-
-  async function create() {
+  // A string, so a status refresh that hands out a new `upstream` object doesn't start the comparison over.
+  const range = createMemo(() => {
     const opened = tabId();
+    const remote = info()?.remote;
     const head = upstream();
-    if (!opened || !head || !ready()) return;
-    setSaving(true);
-    const made = await requests.create(opened, {
-      title: title().trim(),
-      body: body(),
-      base: base(),
-      remote: head.remote,
-      branch: head.branch,
-      draft: draft(),
-      reviewers: reviewers().split(/[\s,]+/).map(name => name.trim().replace(/^@/, "")).filter(Boolean),
-      labels: chosen(),
-    });
-    setSaving(false);
-    if (made) requests.closeCreate();
+    return opened && remote && base() && head ? [opened, `${remote}/${base()}`, `${head.remote}/${head.branch}`].join("\n") : null;
+  });
+
+  // Since they split, like the forge shows it.
+  createEffect(range, value => {
+    if (!value) return;
+    const [opened, into, from] = value.split("\n");
+    git.startCompare(opened, into, from, false);
+  });
+
+  function openOnForge() {
+    const where = info();
+    const module = words();
+    const head = upstream();
+    if (!where || !module || !head) return;
+    const url = tab()?.remotes?.remotes.find(remote => remote.name === head.remote)?.url;
+    const owner = url ? plainRemote(url)?.path.split("/")[0] ?? null : null;
+    const fork = owner && owner !== where.owner ? owner : null;
+    void safeInvoke("open_link", { url: module.newChangeUrl(where.host, where.owner, where.name, base(), head.branch, fork) })
+      .then(requests.closeCreate)
+      .catch(useToastState.pushError);
   }
 
   return (
     <Modal
       show={tabId() !== null}
       onHide={requests.closeCreate}
-      dismissible={!saving()}
       title={`New ${words()?.changeWord ?? "change request"}`}
-      subtitle={upstream() ? `From ${upstream()!.remote}/${upstream()!.branch}` : undefined}
-      width={620}
+      width={1180}
       footer={
         <>
-          <Button variant="subtle" onClick={requests.closeCreate} disabled={saving()}>Cancel</Button>
-          <Button variant="primary" onClick={() => void create()} disabled={!ready()}>{draft() ? "Open as draft" : "Open"}</Button>
+          <Button variant="subtle" onClick={requests.closeCreate}>Cancel</Button>
+          <Button variant="primary" onClick={openOnForge} disabled={!upstream() || ahead() === 0}>
+            <ExternalLink size={14} />
+            Create on {words()?.label ?? "the forge"}
+          </Button>
         </>
       }
     >
-      <form
-        class={styles.Form}
-        onSubmit={event => {
-          event.preventDefault();
-          void create();
-        }}
-      >
-        <Field label="Into">
-          <Select value={base()} items={bases()} onChange={setBase} />
-        </Field>
-        <Field label="Title">
-          <Input value={title()} onValue={setTitle} autofocus />
-        </Field>
-        <Field label="Description" hint="Markdown works here.">
-          <textarea class={[styles.Message, requestStyles.TallMessage]} rows={10} value={body()} spellcheck="true" onInput={event => setBody(event.currentTarget.value)} />
-        </Field>
-        <Field label="Reviewers" hint="Logins, or organization/team, split by commas.">
-          <Input value={reviewers()} onValue={setReviewers} placeholder="octocat, my-org/core" />
-        </Field>
-        <Show when={labels().length > 0}>
-          <Field label="Labels">
-            <div class={requestStyles.LabelPicker}>
-              <For each={labels()}>
-                {label => (
-                  <button type="button" class={[requestStyles.LabelOption, { [requestStyles.Chosen]: chosen().includes(label.name) }]} onClick={() => toggle(label.name)}>
-                    <LabelChip label={label} />
-                  </button>
-                )}
-              </For>
-            </div>
-          </Field>
-        </Show>
-        <Switch checked={draft()} onChange={setDraft} label="Open it as a draft" />
-        <button type="submit" hidden />
-      </form>
+      <div class={requestStyles.CreateBar}>
+        <span class={requestStyles.CreateLabel}>Into</span>
+        <div
+          ref={anchor}
+          tabindex={0}
+          role="combobox"
+          aria-expanded={choosing() ? "true" : "false"}
+          class={[selectStyles.Select, requestStyles.CreateBase, { [selectStyles.Open]: choosing() }]}
+          onClick={() => setChoosing(open => !open)}
+        >
+          <span class={selectStyles.Label}>{base() || "Pick a branch"}</span>
+          <ChevronDown class={selectStyles.Chevron} size={14} />
+        </div>
+        <span class={requestStyles.CreateSummary}>{summary()}</span>
+      </div>
+      <div class={requestStyles.CreatePreview}>
+        <div class={requestStyles.CreatePreviewInner}>
+          <Show when={tabId()}>{opened => <ComparePane tabId={opened()} merging />}</Show>
+        </div>
+      </div>
+      <Show when={choosing()}>
+        <PickerPopover
+          anchor={anchor}
+          groups={groups()}
+          placeholder="Find a branch"
+          empty="No branch matches"
+          loading={tab()?.branches === null}
+          onClose={() => setChoosing(false)}
+        />
+      </Show>
     </Modal>
   );
 }

@@ -833,31 +833,43 @@
 
 // The create dialog
 
-.TallMessage {
-  min-height: 180px;
-}
-
-.LabelPicker {
+.CreateBar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
 }
 
-.LabelOption {
-  padding: 2px;
-  border: 1px solid transparent;
-  border-radius: 11px;
-  background: none;
-  cursor: pointer;
-  opacity: 0.55;
-  transition: var(--transition-colors), opacity var(--duration-fast) var(--ease);
+.CreateLabel {
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
 
-  &:hover {
-    opacity: 0.85;
-  }
+.CreateBase {
+  width: 260px;
+  flex-shrink: 0;
+}
 
-  &.Chosen {
-    border-color: var(--accent-line);
-    opacity: 1;
-  }
+.CreateSummary {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.CreatePreview {
+  position: relative;
+  height: min(600px, 65vh);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+// Placed, so the diff's own size never stretches the window.
+.CreatePreviewInner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
 }

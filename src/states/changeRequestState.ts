@@ -5,7 +5,7 @@ import { errorMessage } from "@core/helpers/errors";
 import { generateId } from "@core/helpers";
 import { remoteChannel } from "@core/helpers/git/remoteAsks";
 import {
-  ChangeDraft, ChangeEdit, ChangeFilter, ChangeRequest, ChangeRequestDetail, ChangesInfo, Check, CommentKind, ForgeComment, ForgeLabel, ForgeNotification,
+  ChangeEdit, ChangeFilter, ChangeRequest, ChangeRequestDetail, ChangesInfo, Check, CommentKind, ForgeComment, ForgeLabel, ForgeNotification,
   LineComment, MergeMethod, NotificationReason, RefComparison, Rerun, ReviewEvent, ReviewThread, SavedReview,
 } from "@core/types";
 import useGitState from "./gitState";
@@ -644,34 +644,6 @@ function useChangeRequestStateInner() {
     setCreateFor(null);
   }
 
-  async function create(tabId: string, draft: ChangeDraft): Promise<boolean> {
-    const repository = repositoryOf(tabId);
-    if (!repository) return false;
-    try {
-      const made = await safeInvoke("forge_create_change_request", { repository, draft });
-      pushToast(`#${made.number} is open`, "success");
-      forgetBranch(tabId);
-      await ensure(tabId);
-      git.setView(tabId, "requests");
-      setFilter(tabId, "open");
-      await select(tabId, made.number);
-      return true;
-    } catch (error) {
-      pushError(error);
-      // Made, but reviewers or labels failed: the message says so, and the list shows it.
-      forgetBranch(tabId);
-      void loadList(tabId);
-      return false;
-    }
-  }
-
-  function template(tabId: string): Promise<string | null> {
-    const repository = repositoryOf(tabId);
-    const checkout = git.tab(tabId)?.checkout;
-    if (!repository || !checkout) return Promise.resolve(null);
-    return safeInvoke("forge_change_template", { repository, checkout }).catch(() => null);
-  }
-
   // Opens a change request from a notification or a link: its repository's tab, the view, and the change request.
   async function show(repositoryId: string, number: number) {
     await git.openGit(repositoryId);
@@ -784,8 +756,6 @@ function useChangeRequestStateInner() {
     createFor,
     openCreate,
     closeCreate,
-    create,
-    template,
     show,
   };
 }

@@ -251,10 +251,14 @@ export type StatusRow = {
   unstaged: string,
   kind: "tracked" | "renamed" | "conflict" | "untracked",
   submodule: boolean,
+  // A submodule on its recorded commit with only work of its own, which a commit here can't take.
+  workOnly: boolean,
   // What changed since the last commit. "!" is a conflict.
   change: "A" | "M" | "D" | "R" | "!",
   // Whether it goes into the next commit. "some" when only some of its lines do.
   included: Included,
+  // All of it a commit can take is in, so its box leaves it out. A submodule with work inside is never all in.
+  full: boolean,
   // How deep in the tree, 0 in the flat list.
   depth: number,
 };
@@ -267,6 +271,7 @@ export type FolderRow = {
   depth: number,
   files: number,
   included: Included,
+  full: boolean,
   open: boolean,
 };
 

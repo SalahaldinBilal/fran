@@ -15,7 +15,8 @@ const ROW_HEIGHT = 28;
 const TONES: Record<string, string> = { A: styles.Added, M: styles.Modified, D: styles.Deleted, R: styles.Renamed, C: styles.Renamed, T: styles.Modified };
 
 // The files that differ between two compared branches, tags or commits, and the diff of one of them.
-function ComparePane(props: { tabId: string }) {
+// `merging` names it as the other going into the base, like a change request.
+function ComparePane(props: { tabId: string, merging?: boolean }) {
   const git = useGitState;
   const tab = createMemo(() => git.tab(props.tabId));
   const compare = createMemo(() => tab()?.compare ?? null);
@@ -23,7 +24,9 @@ function ComparePane(props: { tabId: string }) {
   const files = createMemo(() => result()?.files ?? null);
   const title = createMemo(() => {
     const current = compare();
-    return current ? `${current.base} ${current.direct ? "and" : "to"} ${current.other}` : "";
+    if (!current) return "";
+    if (props.merging) return `${current.other} into ${current.base}`;
+    return `${current.base} ${current.direct ? "and" : "to"} ${current.other}`;
   });
   const meta = createMemo(() => {
     const current = compare();

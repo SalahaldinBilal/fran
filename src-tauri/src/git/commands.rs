@@ -168,6 +168,9 @@ pub struct StatusRow {
     unstaged: String,
     kind: &'static str,
     submodule: bool,
+    work_only: bool,
+    /// All of it that a commit can take is in, so its box leaves it out. A submodule with work inside is never all in.
+    full: bool,
     /// What changed since the last commit: `A`, `M`, `D`, `R`, or `!` for a conflict.
     change: &'static str,
     included: Included,
@@ -185,6 +188,7 @@ pub struct FolderRow {
     depth: u32,
     files: usize,
     included: Included,
+    full: bool,
     open: bool,
 }
 
@@ -312,11 +316,27 @@ fn row(entry: &Entry<'_>, selection: &Selection) -> ListRow {
     ListRow::File(file_row(entry, selection, 0))
 }
 
+/// A submodule on its recorded commit with only work of its own, which a commit here can't take.
+fn work_only(entry: &Entry<'_>) -> bool {
+    entry.submodule.is && !entry.submodule.moved && entry.staged == b'.'
+}
+
+/// Like GitHub Desktop: a submodule's own work never goes in, so a moved one with work shows partly in.
+fn shown_included(entry: &Entry<'_>, selection: &Selection) -> Included {
+    match selection.included(entry.path) {
+        _ if work_only(entry) => Included::None,
+        Included::All if entry.submodule.modified || entry.submodule.untracked => Included::Some,
+        other => other,
+    }
+}
+
 fn file_row(entry: &Entry<'_>, selection: &Selection, depth: u32) -> StatusRow {
     StatusRow {
         depth,
         change: change_of(entry),
-        included: selection.included(entry.path),
+        included: shown_included(entry, selection),
+        work_only: work_only(entry),
+        full: selection.included(entry.path) == Included::All,
         path: shown(entry.path),
         original: entry.original.map(shown),
         staged: (entry.staged as char).to_string(),
@@ -603,7 +623,8 @@ fn tree_row(tree: &Tree, at: usize, snapshot: &Snapshot, selection: &Selection, 
         Node::File { position } => snapshot.rows(Section::All, *position as usize, 1).next().map(|entry| ListRow::File(file_row(&entry, selection, node.depth))),
         Node::Folder { path, name_at, leaves, .. } => {
             let files = &tree.leaves[leaves.start as usize..leaves.end as usize];
-            let paths = files.iter().filter_map(|position| snapshot.rows(Section::All, *position as usize, 1).next());
+            let entries: Vec<Entry<'_>> = files.iter().filter_map(|position| snapshot.rows(Section::All, *position as usize, 1).next()).collect();
+            let takeable = entries.iter().filter(|entry| !work_only(entry)).map(|entry| selection.included(entry.path));
             let name = shown(&path[*name_at..]);
             // Open when the node after it is shown, which a closed folder skips. A folder always holds a file.
             let open = lines.binary_search(&(at as u32 + 1)).is_ok();
@@ -612,7 +633,8 @@ fn tree_row(tree: &Tree, at: usize, snapshot: &Snapshot, selection: &Selection, 
                 name: name.trim_end_matches('/').to_string(),
                 depth: node.depth,
                 files: files.len(),
-                included: included_of(paths.map(|entry| selection.included(entry.path))),
+                included: included_of(entries.iter().map(|entry| shown_included(entry, selection))),
+                full: included_of(takeable) == Included::All,
                 open,
             }))
         }

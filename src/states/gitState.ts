@@ -176,6 +176,8 @@ export type CompareState = {
   file: string | null,
 };
 
+type CompareNames = Pick<CompareState, "base" | "other" | "direct">;
+
 export function emptyHistoryQuery(): HistoryQuery {
   return { allBranches: false, author: null, since: null, until: null, path: null, message: null, code: null, lines: null };
 }
@@ -221,6 +223,7 @@ export function stashTitle(stash: StashInfo): string {
 }
 
 const HISTORY_PAGE = 200;
+const RECENT_REPOSITORIES = 5;
 const SEARCH_SETTLE_MS = 120;
 
 const EDITS_SETTLE_MS = 150;
@@ -425,6 +428,14 @@ function useGitStateInner() {
 
   function repository(id: string | null): Repository | undefined {
     return id ? repositories().find(item => item.id === id) : undefined;
+  }
+
+  // The last opened ones, newest first.
+  function recentRepositories(): Repository[] {
+    return useSettingsState.settings.recentConnections
+      .flatMap(item => (item.kind === "git" ? [repository(item.id)] : []))
+      .filter((found): found is Repository => Boolean(found))
+      .slice(0, RECENT_REPOSITORIES);
   }
 
   const [editors, setEditors] = createSignal<EditorList | null>(null);
@@ -1597,24 +1608,31 @@ function useGitStateInner() {
     setView(tabId, "history");
     setTab(tabId, state => {
       state.historyMode = "compare";
-      state.compare = { base, other, direct: state.compare?.direct ?? false, result: null, loading: false, error: null, showing: "range", file: null };
     });
-    void loadCompare(tabId);
+    startCompare(tabId, base, other, tab(tabId)?.compare?.direct ?? false);
   }
 
-  function setCompare(tabId: string, change: Partial<Pick<CompareState, "base" | "other" | "direct">>) {
+  // Also what a new change request previews, without leaving the view that's showing.
+  function startCompare(tabId: string, base: string, other: string, direct: boolean) {
+    setTab(tabId, state => {
+      state.compare = { base, other, direct, result: null, loading: false, error: null, showing: "range", file: null };
+    });
+    void loadCompare(tabId, { base, other, direct });
+  }
+
+  function setCompare(tabId: string, change: Partial<CompareNames>) {
+    const current = tab(tabId)?.compare;
     setTab(tabId, state => {
       if (state.compare) Object.assign(state.compare, change);
     });
-    void loadCompare(tabId);
+    if (current) void loadCompare(tabId, { base: current.base, other: current.other, direct: current.direct, ...change });
   }
 
   const compareRequests = new Map<string, number>();
 
-  async function loadCompare(tabId: string) {
-    const current = tab(tabId);
-    const checkout = current?.checkout;
-    const wanted = current?.compare;
+  // `wanted` is passed in, since a write from inside an effect isn't readable back until it ends.
+  async function loadCompare(tabId: string, wanted: CompareNames | undefined = tab(tabId)?.compare) {
+    const checkout = tab(tabId)?.checkout;
     if (!checkout || !wanted) return;
     const request = (compareRequests.get(tabId) ?? 0) + 1;
     compareRequests.set(tabId, request);
@@ -3212,6 +3230,31 @@ function useGitStateInner() {
     await operate(tabId, `Resetting to ${short}`, checkout => safeInvoke("git_reset_to", { checkout, commit: commit.id }));
   }
 
+  // Like GitHub Desktop: the newest commit leaves the branch, its changes stay, and its message goes back in an empty box.
+  async function undoCommit(tabId: string, commit: CommitSummary) {
+    const parent = commit.parents[0];
+    const current = tab(tabId);
+    if (refuseWhileGoing(tabId) || !parent || !current?.checkout) return;
+    const pushed = !current.unpushed[commit.id] && (current.remotes?.remotes.length ?? 0) > 0;
+    if (pushed) {
+      const confirmed = await usePromptState.confirm({
+        title: "Undo a commit that's pushed?",
+        message: "The remote has it already, so your next push has to replace the remote's branch.",
+        confirmLabel: "Undo",
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
+    const body = await safeInvoke("git_commit_body", { checkout: current.checkout, commit: commit.id }).catch(() => "");
+    const done = await operate(tabId, "Undoing the commit", checkout => safeInvoke("git_reset_to", { checkout, commit: parent }));
+    if (!done) return;
+    setTab(tabId, state => {
+      if (state.checkout !== current.checkout || state.summary.trim() || state.description.trim()) return;
+      state.summary = commit.subject;
+      state.description = body.trim();
+    });
+  }
+
   async function continueOperation(tabId: string) {
     await operate(tabId, "Going on", checkout => safeInvoke("git_continue", { checkout }));
   }
@@ -3410,6 +3453,7 @@ function useGitStateInner() {
     tab,
     repositories,
     repository,
+    recentRepositories,
     loaded,
     ensureLoaded,
     loadRepositories,
@@ -3544,6 +3588,7 @@ function useGitStateInner() {
     showReflog,
     closeReflog,
     openCompare,
+    startCompare,
     setCompare,
     closeCompare,
     showCompareRange,
@@ -3600,6 +3645,7 @@ function useGitStateInner() {
     cherryPick,
     revertCommit,
     resetTo,
+    undoCommit,
     continueOperation,
     skipCommit,
     abortOperation,

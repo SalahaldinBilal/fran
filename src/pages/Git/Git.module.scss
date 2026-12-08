@@ -1467,8 +1467,18 @@
   }
 
   &:disabled {
-    opacity: .4;
-    cursor: default;
+    cursor: not-allowed;
+  }
+
+  &:disabled.Checked {
+    opacity: .5;
+  }
+
+  // Still plain to see, but plainly not a box to click.
+  &:disabled:not(.Checked) {
+    border-style: dashed;
+    border-color: var(--control-border-hover);
+    background-color: transparent;
   }
 }
 

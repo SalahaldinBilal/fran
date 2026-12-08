@@ -182,6 +182,7 @@ function HistoryList(props: { tabId: string }) {
     const plan = (action: "reword" | "drop") => git.openPlan(props.tabId, parent, { commit: commit.id, action, message: null });
     const into = (action: "squash" | "fixup") => git.openPlan(props.tabId, beforeBase ?? null, { commit: commit.id, action, message: null });
     return [
+      ...(atHead && onBranch && parent ? [{ label: "Undo commit", icon: Undo2, disabled: going, onSelect: () => void git.undoCommit(props.tabId, commit) }] : []),
       { label: "Reset to this commit", icon: RotateCcw, disabled: going || atHead, onSelect: clicked => void git.resetTo(props.tabId, commit, clicked) },
       { label: "Revert this commit", icon: Undo2, disabled: going, onSelect: () => void git.revertCommit(props.tabId, commit) },
       {

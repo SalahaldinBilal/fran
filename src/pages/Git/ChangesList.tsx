@@ -340,10 +340,12 @@ function ChangesList(props: { tabId: string }) {
 
   // The box answers at once. Rust's rows replace it right after.
   async function toggle(row: ListRow) {
-    const included = row.included !== "all";
+    const included = !row.full;
     const index = indexOf(keyOf(row));
     writeCache(state => {
-      if (state.rows[index]) state.rows[index].included = included ? "all" : "none";
+      if (!state.rows[index]) return;
+      state.rows[index].included = included ? "all" : "none";
+      state.rows[index].full = included;
     });
     if (row.row === "file") {
       void git.setIncluded(props.tabId, [row.path], included);
@@ -364,7 +366,7 @@ function ChangesList(props: { tabId: string }) {
       return;
     }
     const rows = keys.map(key => cache.rows[indexOf(key)]).filter((row): row is ListRow => Boolean(row));
-    const included = !rows.every(row => row.included === "all");
+    const included = !rows.every(row => row.full);
     const found = await git.pickedRows(props.tabId);
     if (found) void git.setIncluded(props.tabId, found.paths, included);
   }
@@ -513,7 +515,12 @@ function ChangesList(props: { tabId: string }) {
     const parts = createMemo(() => (inTree() ? { folder: "", name: splitPath(row().path).name } : splitPath(row().path)));
     const nameAt = createMemo(() => Array.from(splitPath(row().path).folder).length);
     const counts = createMemo(() => cache.counts[row().path]);
-    const checkLabel = createMemo(() => (row().included === "all" ? "Leave out of the commit" : "Put in the commit"));
+    const checkLabel = createMemo(() => {
+      const current = row();
+      if (current.workOnly) return "Can't be committed here: the changes are inside the submodule. Commit them in the submodule first.";
+      if (current.submodule && current.included === "some") return "Its new commit goes in. The changes inside the submodule don't: commit them in the submodule first.";
+      return current.full ? "Leave out of the commit" : "Put in the commit";
+    });
     const tip = createMemo(() => {
       const current = row();
       if (current.change === "!") return `${current.path} has a conflict. Fran marks it resolved once its conflict markers are gone.`;
@@ -533,7 +540,7 @@ function ChangesList(props: { tabId: string }) {
         <Show when={inTree()}>
           <span class={styles.Twisty} />
         </Show>
-        <CheckBox state={row().included} label={checkLabel()} onToggle={() => void toggle(row())} />
+        <CheckBox state={row().included} label={checkLabel()} disabled={row().workOnly} onToggle={() => void toggle(row())} />
         <span class={[styles.Letter, TONES[row().change]]}>{row().change}</span>
         <span ref={fullTextTooltip(tip, childCutsOff)} class={styles.SplitPath}>
           <Show when={parts().folder}>
@@ -554,7 +561,7 @@ function ChangesList(props: { tabId: string }) {
   function folderRow(index: number, row: () => FolderListRow) {
     const picked = createMemo(() => Boolean(tab()?.picked[folderKey(row().path)]));
     const counts = createMemo(() => cache.counts[folderKey(row().path)]);
-    const checkLabel = createMemo(() => (row().included === "all" ? "Leave the folder out of the commit" : "Put the folder in the commit"));
+    const checkLabel = createMemo(() => (row().full ? "Leave the folder out of the commit" : "Put the folder in the commit"));
     const twistyLabel = createMemo(() => (row().open ? "Close" : "Open"));
     // Where the shown name starts in the whole path, for marking what the filter matched.
     const nameAt = createMemo(() => Array.from(row().path).length - Array.from(row().name).length - 1);
