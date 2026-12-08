@@ -14,6 +14,7 @@ export type InputProps = {
   mono?: boolean,
   autofocus?: boolean,
   clearable?: boolean,
+  spellcheck?: boolean,
   // No border, rounding, fill or focus ring, for a field that fills a strip of its own.
   bare?: boolean,
   min?: number,
@@ -82,7 +83,7 @@ function Input(props: InputProps) {
         readonly={props.readOnly}
         min={props.min}
         max={props.max}
-        spellcheck="false"
+        spellcheck={props.spellcheck ?? false}
         autocomplete="off"
         onInput={event => props.onValue?.(event.currentTarget.value)}
         onFocus={() => setFocused(true)}

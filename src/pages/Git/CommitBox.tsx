@@ -96,6 +96,7 @@ function CommitBox(props: { tabId: string }) {
         }}
         onBlur={mentions.close}
         placeholder={placeholder()}
+        spellcheck
       />
       <textarea
         class={styles.Description}
