@@ -138,13 +138,13 @@ function RepoPicker(props: { tabId: string }) {
   }
 
   // Worktrees and submodules under an open row, theirs under them.
-  function childItems(repositoryId: string, parent: string | null, chain: string | null, depth: number): PickerItem[] {
+  function childItems(prefix: string, repositoryId: string, parent: string | null, chain: string | null, depth: number): PickerItem[] {
     if (!git.childrenOpen(repositoryId, parent)) return [];
     return (git.childrenOf(repositoryId, parent) ?? []).flatMap(child => {
       const label = chain ? `${chain} / ${child.label}` : child.label;
       const inside: Inside = { path: child.path, label, kind: child.kind };
       const item: PickerItem = {
-        id: `${repositoryId}|${child.path}`,
+        id: `${prefix}${repositoryId}|${child.path}`,
         label: child.label,
         depth,
         hint: () => childHint(child),
@@ -159,12 +159,11 @@ function RepoPicker(props: { tabId: string }) {
         },
         onContextMenu: event => openChildMenu(event, repositoryId, parent, child, inside),
       };
-      return [item, ...childItems(repositoryId, child.path, label, depth + 1)];
+      return [item, ...childItems(prefix, repositoryId, child.path, label, depth + 1)];
     });
   }
 
-  // `tree` puts the worktree and submodule arrow on it, which the recent rows leave out.
-  function repositoryRow(repository: Repository, id: string, tree: boolean): PickerItem {
+  function repositoryRow(repository: Repository, id: string): PickerItem {
     const hidden = useForgeState.privacyOf(repository);
     return {
       id,
@@ -177,7 +176,7 @@ function RepoPicker(props: { tabId: string }) {
       badge: useForgeState.forkOf(repository) ? { icon: GitFork, tooltip: "A fork" } : undefined,
       current: isOpen(repository.id, null),
       faint: !repository.path,
-      expander: tree && repository.path && git.hasChildren(repository.id)
+      expander: repository.path && git.hasChildren(repository.id)
         ? { open: git.childrenOpen(repository.id, null), toggle: () => git.toggleChildren(repository.id, null) }
         : undefined,
       dot: () => (repository.path && git.hasChanges(repository.id) ? "Has changes" : null),
@@ -189,8 +188,9 @@ function RepoPicker(props: { tabId: string }) {
     };
   }
 
-  function rowsOf(repositories: Repository[]): PickerItem[] {
-    return repositories.flatMap(repository => [repositoryRow(repository, repository.id, true), ...childItems(repository.id, null, null, 1)]);
+  // The prefix keeps row ids apart when a repository shows both in Recent and in its section.
+  function rowsOf(repositories: Repository[], prefix = ""): PickerItem[] {
+    return repositories.flatMap(repository => [repositoryRow(repository, `${prefix}${repository.id}`), ...childItems(prefix, repository.id, null, null, 1)]);
   }
 
   // The last opened repositories first, then Fran's groups, then by owner like the clone dialog, then the ones on no forge.
@@ -202,7 +202,7 @@ function RepoPicker(props: { tabId: string }) {
     const sections = repositorySections(git.repositories(), git.repositoryGroups(), useForgeState.accounts(), useForgeState.orgsOf);
     const closable = (key: string) => ({ key, open: git.closedSections.isOpen(key), toggle: () => git.closedSections.toggle(key) });
     return [
-      ...(recent.length > 0 ? [{ title: "Recent", items: recent.map(repository => repositoryRow(repository, `recent:${repository.id}`, false)), closable: closable("recent") }] : []),
+      ...(recent.length > 0 ? [{ title: "Recent", items: rowsOf(recent, "recent:"), closable: closable("recent") }] : []),
       ...sections.map(section => ({ title: section.title, kind: section.kind, items: rowsOf(section.repositories), closable: closable(section.key) })),
     ];
   });

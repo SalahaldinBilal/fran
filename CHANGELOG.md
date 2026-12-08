@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Creating a branch with changed files now asks whether to bring them or stash them, like switching does.
 - The commit summary is spell checked, like the description.
+- Repositories in the picker's Recent section have the arrow that shows their worktrees and submodules.
 
 ## [0.5.1] - 2026-12-07
 
