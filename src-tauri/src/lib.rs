@@ -525,6 +525,7 @@ pub fn run() {
             git::children::git_set_submodule_branch,
             git::children::git_sync_submodules,
             git::children::git_unpushed_submodules,
+            git::children::git_submodules_with_work,
             git::remote::git_update_submodules,
             git::remote::git_add_submodule,
             git::undo::git_undo,

@@ -438,6 +438,7 @@ type Commands = {
   "git_set_submodule_branch": Command<{ checkout: string, path: string, branch: string | null }>,
   "git_sync_submodules": Command<{ checkout: string }>,
   "git_unpushed_submodules": Command<{ checkout: string }, string[]>,
+  "git_submodules_with_work": Command<{ checkout: string }, string[]>,
   "git_undo": Command<{ checkout: string, redo: boolean }, GitUndone>,
   "git_undo_warning": Command<{ checkout: string }, string | null>,
   "git_remotes": Command<{ checkout: string }, RemotesInfo>,

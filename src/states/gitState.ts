@@ -2918,6 +2918,7 @@ function useGitStateInner() {
   async function commit(tabId: string) {
     const current = tab(tabId);
     if (!current?.status) return;
+    if (!await submoduleWorkSettled(tabId)) return;
     // A submodule is usually left on a commit with no branch, where a new commit would be easy to lose.
     if (current.insideKind === "submodule" && !current.status.branch.name) {
       const branch = await usePromptState.askForText({ title: "Name a branch first", label: "This submodule isn't on a branch, so the commit would belong to none. Branch for it:", initial: "", confirmLabel: "Create and commit" });
@@ -2941,6 +2942,21 @@ function useGitStateInner() {
         clearPicks(state);
       });
     }
+  }
+
+  async function submoduleWorkSettled(tabId: string): Promise<boolean> {
+    const checkout = tab(tabId)?.checkout;
+    const found = checkout ? await safeInvoke("git_submodules_with_work", { checkout }).catch(() => []) : [];
+    if (found.length === 0) return true;
+    const named = found.length === 1 ? found[0] : `${found.length} submodules`;
+    const answer = await usePromptState.choose({
+      title: `${named} ${found.length === 1 ? "has" : "have"} changes that aren't committed`,
+      message: `This commit only records which commit of ${named} to use. Changes inside it need a commit there first.`,
+      confirmLabel: "Commit anyway",
+      otherLabel: found.length === 1 ? `Open ${named}` : undefined,
+    });
+    if (answer?.choice === "other") void openSubmodule(tabId, found[0]);
+    return answer?.choice === "confirm";
   }
 
   function draftMessage(state: GitTab): string {

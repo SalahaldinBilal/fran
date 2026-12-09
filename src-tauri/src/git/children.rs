@@ -369,3 +369,14 @@ pub async fn git_sync_submodules(manager: State<'_, Arc<GitManager>>, checkout: 
 pub async fn git_unpushed_submodules(manager: State<'_, Arc<GitManager>>, checkout: String) -> AppResult<Vec<String>> {
     Ok(manager.get(&checkout)?.checkout().unpushed_submodules().await.map_err(AppError::from)?)
 }
+
+/// Submodules with changes not committed inside them, which a commit here leaves out.
+#[tauri::command]
+pub async fn git_submodules_with_work(manager: State<'_, Arc<GitManager>>, checkout: String) -> AppResult<Vec<String>> {
+    let snapshot = manager.get(&checkout)?.checkout().snapshot();
+    Ok(snapshot
+        .rows(Section::All, 0, usize::MAX)
+        .filter(|entry| entry.submodule.is && (entry.submodule.modified || entry.submodule.untracked))
+        .map(|entry| String::from_utf8_lossy(entry.path).into_owned())
+        .collect())
+}
