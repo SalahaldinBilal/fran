@@ -14,6 +14,7 @@ pub mod saved_queries;
 pub mod secrets;
 pub mod settings;
 pub mod snippets;
+pub mod spelling;
 pub mod splash;
 pub mod ssh;
 pub mod ssh_store;
@@ -526,6 +527,8 @@ pub fn run() {
             git::children::git_sync_submodules,
             git::children::git_unpushed_submodules,
             git::children::git_submodules_with_work,
+            spelling::spelling_suggestions,
+            spelling::spelling_add,
             git::remote::git_update_submodules,
             git::remote::git_add_submodule,
             git::undo::git_undo,

@@ -83,6 +83,7 @@ windows = { version = "0.62.2", features = [
     "Networking_Connectivity",
     "Security_Credentials_UI",
     "Win32_Foundation",
+    "Win32_Globalization",
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",
@@ -102,7 +103,7 @@ windows-future = "0.3.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", features = ["NSError", "NSString"] }
+objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSError", "NSRange", "NSString"] }
 objc2-local-authentication = { version = "0.3.2", features = ["LAContext", "LAError", "block2"] }
 block2 = "0.6.2"
 

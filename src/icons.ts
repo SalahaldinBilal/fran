@@ -13,6 +13,7 @@ export { default as ArrowRight } from "@lucide/solid/icons/arrow-right";
 export { default as ArrowUp } from "@lucide/solid/icons/arrow-up";
 export { default as ArrowUpFromLine } from "@lucide/solid/icons/arrow-up-from-line";
 export { default as Ban } from "@lucide/solid/icons/ban";
+export { default as BookPlus } from "@lucide/solid/icons/book-plus";
 export { default as Bot } from "@lucide/solid/icons/bot";
 export { default as Box } from "@lucide/solid/icons/box";
 export { default as Braces } from "@lucide/solid/icons/braces";
