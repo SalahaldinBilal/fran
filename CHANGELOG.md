@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-09
+
 ### Changed
 
 - New repository asks for a name and makes the folder in the "Clone into" folder (Fran in Documents when that's empty), instead of asking you to pick a folder.
