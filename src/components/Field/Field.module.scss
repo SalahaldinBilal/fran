@@ -20,6 +20,11 @@
   font-size: var(--font-sm);
 }
 
+.Error {
+  color: var(--danger);
+  font-size: var(--font-sm);
+}
+
 .Row {
   display: flex;
   align-items: flex-start;

@@ -63,7 +63,7 @@ function TagModal() {
         }}
       >
         <div class={styles.Commit}>{target()?.commit.subject}</div>
-        <Field label="Name" hint={taken() ? "There's a tag with this name already" : undefined}>
+        <Field label="Name" error={taken() && "There's a tag with this name already"}>
           <Input value={name()} onValue={setName} placeholder="v1.0.0" mono autofocus />
         </Field>
         <Field label="Message" hint="With a message it's an annotated tag, which keeps who made it and when.">

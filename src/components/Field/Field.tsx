@@ -5,6 +5,7 @@ import { JSX } from "@solidjs/web";
 export type FieldProps = {
   label: string,
   hint?: JSX.Element,
+  error?: string | false,
   grow?: boolean,
   width?: number,
   children: JSX.Element,
@@ -18,8 +19,8 @@ function Field(props: FieldProps) {
     >
       <span class={styles.Label}>{props.label}</span>
       {props.children}
-      <Show when={props.hint}>
-        <span class={styles.Hint}>{props.hint}</span>
+      <Show when={props.error} fallback={<Show when={props.hint}><span class={styles.Hint}>{props.hint}</span></Show>}>
+        <span class={styles.Error}>{props.error}</span>
       </Show>
     </div>
   );
