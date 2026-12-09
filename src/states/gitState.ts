@@ -2481,11 +2481,20 @@ function useGitStateInner() {
     void safeInvoke("git_cancel", { operation: running.operation }).catch(pushError);
   }
 
+  function inFolder(parent: string, name: string): string {
+    return `${parent.replace(/[\\/]+$/, "")}${IS_WINDOWS ? "\\" : "/"}${name}`;
+  }
+
   async function createRepository(tabId: string | null) {
+    const name = (await usePromptState.askForText({ title: "New repository", label: "Name", initial: "", confirmLabel: "Create" }))?.trim();
+    if (!name) return;
     try {
-      const picked = await openDialog({ directory: true, multiple: false, title: "Folder for the new repository" });
-      if (typeof picked !== "string") return;
-      const created = await safeInvoke("git_create_repository", { path: picked });
+      if (/^\.{1,2}$|[\\/]/.test(name)) throw new Error("A repository's name can't have / or \\ in it, or be . or ..");
+      const parent = useSettingsState.settings.git.cloneFolder
+        || (await safeInvoke("git_clone_start", { url: "" })).defaultFolder
+        || (await openDialog({ directory: true, multiple: false, title: `Folder to make ${name} in` }));
+      if (typeof parent !== "string") return;
+      const created = await safeInvoke("git_create_repository", { path: inFolder(parent, name) });
       await loadRepositories();
       if (tabId) await selectRepository(tabId, created.id);
       else await openGit(created.id);
@@ -2614,7 +2623,7 @@ function useGitStateInner() {
         const channel = remoteChannel(() => undefined);
         pushToast(`Cloning ${item.name}, ${index + 1} of ${missing.length}`);
         try {
-          await safeInvoke("git_clone", { request: { url, into: `${parent.replace(/[\\/]+$/, "")}${IS_WINDOWS ? "\\" : "/"}${name}`, operation, repository: item.id }, events: channel.events });
+          await safeInvoke("git_clone", { request: { url, into: inFolder(parent, name), operation, repository: item.id }, events: channel.events });
         } catch (error) {
           failed.push(`${item.name}: ${errorMessage(error)}`);
         } finally {

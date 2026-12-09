@@ -313,9 +313,17 @@ pub async fn git_create_repository(
     let folder = PathBuf::from(&path);
     let git = manager.git_for(&folder).await?;
     let made = folder.clone();
-    git_engine::fs::off_thread(move || git_engine::fs::create_dir_all(made)).await.map_err(|error| AppError::general(format!("{path} couldn't be made: {error}")))?;
+    let empty = git_engine::fs::off_thread(move || {
+        git_engine::fs::create_dir_all(&made)?;
+        Ok(git_engine::fs::read_dir(&made)?.is_empty())
+    })
+    .await
+    .map_err(|error| AppError::general(format!("{path} couldn't be made: {error}")))?;
     if git_engine::fs::exists(folder.join(".git")) {
         return Err(AppError::general(format!("{path} already has a repository. Add it instead.")));
+    }
+    if !empty {
+        return Err(AppError::general(format!("{path} already exists and has files in it. Pick another name.")));
     }
     git.command(&folder).args(["init", "--quiet"]).run().await?;
     let checkout = Checkout::open(git, &folder).await?;
