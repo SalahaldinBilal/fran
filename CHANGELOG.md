@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Committing warns when a submodule has changes that aren't committed inside it, and can open that submodule.
 - With one file or submodule checked, the summary can be left empty: the commit is called "Changed X" (or Added, Deleted, Renamed), shown as the summary's placeholder.
+- Switching branch, creating one from another commit or checking out a commit puts submodules on the commit the new branch records. A submodule with changes inside it is left as it is.
 - Right-clicking a misspelled word in the commit message, or any other field with spell checking, offers fixes and Add to dictionary.
 
 ### Fixed

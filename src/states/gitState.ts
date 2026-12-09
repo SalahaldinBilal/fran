@@ -949,7 +949,15 @@ function useGitStateInner() {
     });
     if (!confirmed) return;
     const commit = tag.commit;
-    await run(tabId, { kind: "branch", label: `Checking out ${tag.name}` }, checkout => safeInvoke("git_checkout_commit", { checkout, commit }));
+    await switchTo(tabId, `Checking out ${tag.name}`, checkout => safeInvoke("git_checkout_commit", { checkout, commit }));
+  }
+
+  // Then puts the submodules the switch left behind on the commits the new HEAD records. Says whether it switched.
+  async function switchTo(tabId: string, label: string, call: (checkout: string) => Promise<string[]>): Promise<boolean> {
+    const stale = await run(tabId, { kind: "branch", label }, call);
+    if (stale === undefined) return false;
+    if (stale.length > 0) await updateSubmodules(tabId, stale);
+    return true;
   }
 
   // A tag the remote has goes from it with the next push too, unless it's kept local or "Only delete it here" is
@@ -3072,18 +3080,14 @@ function useGitStateInner() {
   async function switchBranch(tabId: string, name: string, remote: boolean) {
     const local = remote ? name.split("/").slice(1).join("/") : name;
     if (!await settleChanges(tabId, local)) return;
-    const done = await run(tabId, { kind: "branch", label: `Switching to ${name}` }, async checkout => {
-      await safeInvoke("git_switch_branch", { checkout, name, remote });
-      return true;
-    });
-    if (done) await offerStashBack(tabId, local);
+    if (await switchTo(tabId, `Switching to ${name}`, checkout => safeInvoke("git_switch_branch", { checkout, name, remote }))) await offerStashBack(tabId, local);
   }
 
   async function createBranch(tabId: string, start: string | null = null) {
     const title = start ? `New branch from ${start.slice(0, 7)}` : "New branch";
     const name = await usePromptState.askForText({ title, label: "Name", initial: "", confirmLabel: "Create" });
     if (!name?.trim() || !await settleChanges(tabId, name.trim())) return;
-    await run(tabId, { kind: "branch", label: `Creating ${name.trim()}` }, checkout => safeInvoke("git_create_branch", { checkout, name: name.trim(), start }));
+    await switchTo(tabId, `Creating ${name.trim()}`, checkout => safeInvoke("git_create_branch", { checkout, name: name.trim(), start }));
   }
 
   async function checkoutCommit(tabId: string, commit: CommitSummary, event?: MouseEvent) {
@@ -3096,7 +3100,7 @@ function useGitStateInner() {
       });
       if (!confirmed) return;
     }
-    await run(tabId, { kind: "branch", label: `Checking out ${short}` }, checkout => safeInvoke("git_checkout_commit", { checkout, commit: commit.id }));
+    await switchTo(tabId, `Checking out ${short}`, checkout => safeInvoke("git_checkout_commit", { checkout, commit: commit.id }));
   }
 
   function fullPath(tabId: string, path: string): string {

@@ -1043,25 +1043,40 @@ pub async fn git_branches(manager: State<'_, Arc<GitManager>>, checkout: String)
     Ok(manager.get(&checkout)?.checkout().branches().await?)
 }
 
-#[tauri::command]
-pub async fn git_switch_branch(manager: State<'_, Arc<GitManager>>, checkout: String, name: String, remote: bool) -> AppResult<()> {
-    let repo = manager.get(&checkout)?;
-    repo.done(Some(repo.checkout().switch_branch(name, remote).await?));
-    Ok(())
+/// Submodules not on the commit the repository records, with no work of their own.
+fn stale_submodules(snapshot: &Snapshot) -> HashSet<String> {
+    snapshot
+        .rows(Section::All, 0, usize::MAX)
+        .filter(|entry| entry.submodule.is && entry.submodule.moved && !entry.submodule.modified && !entry.submodule.untracked)
+        .map(|entry| shown(entry.path))
+        .collect()
+}
+
+/// Runs a switch and returns the submodules it left behind the commit the new HEAD records, for the window to update.
+/// One already off its commit before, or with work inside, is left alone.
+async fn switching(repo: &OpenRepo, switch: impl Future<Output = git_engine::GitResult<git_engine::undo::Step>>) -> AppResult<Vec<String>> {
+    let before = stale_submodules(&repo.checkout().snapshot());
+    repo.done(Some(switch.await?));
+    let Ok(after) = repo.checkout().refresh().await else { return Ok(Vec::new()) };
+    Ok(stale_submodules(&after).into_iter().filter(|path| !before.contains(path)).collect())
 }
 
 #[tauri::command]
-pub async fn git_create_branch(manager: State<'_, Arc<GitManager>>, checkout: String, name: String, start: Option<String>) -> AppResult<()> {
+pub async fn git_switch_branch(manager: State<'_, Arc<GitManager>>, checkout: String, name: String, remote: bool) -> AppResult<Vec<String>> {
     let repo = manager.get(&checkout)?;
-    repo.done(Some(repo.checkout().create_branch(name, start).await?));
-    Ok(())
+    switching(&repo, repo.checkout().switch_branch(name, remote)).await
 }
 
 #[tauri::command]
-pub async fn git_checkout_commit(manager: State<'_, Arc<GitManager>>, checkout: String, commit: String) -> AppResult<()> {
+pub async fn git_create_branch(manager: State<'_, Arc<GitManager>>, checkout: String, name: String, start: Option<String>) -> AppResult<Vec<String>> {
     let repo = manager.get(&checkout)?;
-    repo.done(Some(repo.checkout().checkout_commit(commit).await?));
-    Ok(())
+    switching(&repo, repo.checkout().create_branch(name, start)).await
+}
+
+#[tauri::command]
+pub async fn git_checkout_commit(manager: State<'_, Arc<GitManager>>, checkout: String, commit: String) -> AppResult<Vec<String>> {
+    let repo = manager.get(&checkout)?;
+    switching(&repo, repo.checkout().checkout_commit(commit)).await
 }
 
 #[tauri::command]
