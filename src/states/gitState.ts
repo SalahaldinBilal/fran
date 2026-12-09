@@ -1640,7 +1640,7 @@ function useGitStateInner() {
   const compareRequests = new Map<string, number>();
 
   // `wanted` is passed in, since a write from inside an effect isn't readable back until it ends.
-  async function loadCompare(tabId: string, wanted: CompareNames | undefined = tab(tabId)?.compare) {
+  async function loadCompare(tabId: string, wanted: CompareNames | null | undefined = tab(tabId)?.compare) {
     const checkout = tab(tabId)?.checkout;
     if (!checkout || !wanted) return;
     const request = (compareRequests.get(tabId) ?? 0) + 1;

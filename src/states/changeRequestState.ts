@@ -630,12 +630,6 @@ function useChangeRequestStateInner() {
     return known;
   }
 
-  function forgetBranch(tabId: string) {
-    const repository = repositoryOf(tabId);
-    const upstream = upstreamOf(tabId);
-    if (repository && upstream) askedBranches.delete(`${repository}|${upstream.remote}/${upstream.branch}`);
-  }
-
   function openCreate(tabId: string) {
     setCreateFor(tabId);
   }
