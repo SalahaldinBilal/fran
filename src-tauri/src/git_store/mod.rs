@@ -45,9 +45,6 @@ pub struct Repository {
     /// The forge account it signs in with. None takes the first one for its remote's host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
-    /// The author profile its commits use. None takes one for its group or host, unless its own config names an author.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile: Option<String>,
     /// What git's connections go through. A saved host on an ssh remote's address logs in itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect_through: Option<ConnectThrough>,
@@ -217,7 +214,6 @@ pub fn remember(repositories: &RepositoryStore, local: &GitLocalStore, checkout:
         remotes: remotes_of(checkout),
         auto_fetch_minutes: None,
         account: None,
-        profile: None,
         connect_through: None,
     };
     let saved = repository.clone();
@@ -464,7 +460,7 @@ pub async fn git_locate_repository(
 #[tauri::command]
 pub async fn git_set_repository_group(manager: State<'_, Arc<GitManager>>, repositories: State<'_, Arc<RepositoryStore>>, ids: Vec<String>, group: Option<String>) -> AppResult<()> {
     let group = group.map(|group| group.trim().to_string()).filter(|group| !group.is_empty());
-    // A group can come with an author profile.
+    // A group can come with a signing key.
     let applied = repositories.update(move |file| {
         for repository in file.repositories.iter_mut().filter(|repository| ids.contains(&repository.id)) {
             repository.group = group.clone();

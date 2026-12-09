@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Switching branch, creating one from another commit or checking out a commit puts submodules on the commit the new branch records. A submodule with changes inside it is left as it is.
 - Right-clicking a misspelled word in the commit message, or any other field with spell checking, offers fixes and Add to dictionary.
 
+### Changed
+
+- Author profiles are gone. Commits are made as the repository's GitHub account, with its public email or else its private noreply address, unless the repository's own settings name an author. Each account can sign with one of your SSH keys, and keys of your own can sign as a backup or instead of the account's key, for some groups or every repository. Keys from your profiles move over.
+
 ### Fixed
 
 - Discarding a submodule's change did nothing. It now checks out the commit the repository records for it. Changes inside a submodule stay, with a note to discard them in the submodule.

@@ -93,9 +93,7 @@ pub async fn git_remove_remote(
 /// Empty or null takes the repository's own value out.
 #[tauri::command]
 pub async fn git_set_author(manager: State<'_, Arc<GitManager>>, local: State<'_, Arc<GitLocalStore>>, repository: String, name: Option<String>, email: Option<String>) -> AppResult<()> {
-    changing_config(&manager, &local, &repository, |checkout| async move { checkout.set_author(name, email).await }).await?;
-    manager.apply_authors().await;
-    Ok(())
+    changing_config(&manager, &local, &repository, |checkout| async move { checkout.set_author(name, email).await }).await
 }
 
 #[tauri::command]

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::items::{CONNECTION, FORGE_ACCOUNT, FORWARD, GIT_PROFILE, IDENTITY, Item, KEY, PROXY, REPOSITORY, SAVED_QUERY, SECRET, SNIPPET, SSH_HOST, Stores, VPN, references, split_key};
+use super::items::{CONNECTION, FORGE_ACCOUNT, FORWARD, GIT_SIGNING_KEY, IDENTITY, Item, KEY, PROXY, REPOSITORY, SAVED_QUERY, SECRET, SNIPPET, SSH_HOST, Stores, VPN, references, split_key};
 use super::state::{Cloud, SyncFile};
 use crate::error::AppResult;
 use crate::git_store::{move_local, plain_remote};
@@ -46,8 +46,8 @@ fn match_key(item: &Item) -> Option<String> {
     if kind == FORGE_ACCOUNT {
         return Some(format!("{kind}|{}|{}", field(content, "host"), field(content, "login")));
     }
-    if kind == GIT_PROFILE {
-        return Some(format!("{kind}|{}", field(content, "email")));
+    if kind == GIT_SIGNING_KEY {
+        return Some(format!("{kind}|{}|{}|{}", field(content, "key"), field(content, "use"), field(content, "groups")));
     }
     let target: &[&str] = match kind {
         CONNECTION => &["kind", "options.host", "options.port", "options.database", "options.path", "options.socketPath", "options.accountId"],

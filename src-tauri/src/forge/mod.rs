@@ -110,6 +110,8 @@ pub struct BranchAccess {
 pub trait Forge: Send + Sync {
     fn capabilities(&self) -> Capabilities;
     async fn viewer(&self) -> AppResult<ForgeUser>;
+    /// What the account's commits are made with.
+    async fn commit_email(&self) -> AppResult<String>;
     /// Organizations the account can make repositories in.
     async fn owners(&self) -> AppResult<Vec<String>>;
     async fn repositories(&self) -> AppResult<Vec<ForgeRepo>>;

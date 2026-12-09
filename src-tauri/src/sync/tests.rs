@@ -937,7 +937,7 @@ fn items_from_a_newer_version() -> Vec<(&'static str, Value)> {
         ("secret:x1", json!({ "id": "x1", "name": "DB password", "note": "" })),
         ("repository:r1", json!({ "id": "r1", "name": "app", "remotes": [{ "name": "origin", "url": "https://github.com/fran/app" }] })),
         ("forgeAccount:a1", json!({ "id": "a1", "kind": "github", "host": "github.com", "login": "fran", "name": "Fran", "tokenKind": "device" })),
-        ("gitProfile:g1", json!({ "id": "g1", "authorName": "Fran", "email": "fran@example.com", "hosts": ["github.com"], "groups": [] })),
+        ("gitSigningKey:g1", json!({ "id": "g1", "key": "k1", "use": "backup", "groups": [] })),
     ];
     for (_, content) in &mut items {
         content["fromTheFuture"] = future.clone();
@@ -957,7 +957,7 @@ async fn an_edit_made_here_keeps_the_fields_a_newer_version_added_to_every_kind_
     let here = desktop.stores().collect().unwrap();
     for (key, _) in items_from_a_newer_version() {
         let mut content = here[key].content.clone();
-        let field = ["name", "label", "authorName"].into_iter().find(|field| content.get(field).is_some()).unwrap_or("fingerprint");
+        let field = ["name", "label", "key"].into_iter().find(|field| content.get(field).is_some()).unwrap_or("fingerprint");
         content[field] = json!("Edited here");
         desktop.stores().write(key, &content).unwrap();
     }
@@ -967,7 +967,7 @@ async fn an_edit_made_here_keeps_the_fields_a_newer_version_added_to_every_kind_
     let latest = cloud.latest();
     for (key, sent) in items_from_a_newer_version() {
         let content = &latest[key].content;
-        assert!(["name", "label", "authorName", "fingerprint"].iter().any(|field| content[field] == "Edited here"), "{key} wasn't sent: {content}");
+        assert!(["name", "label", "key", "fingerprint"].iter().any(|field| content[field] == "Edited here"), "{key} wasn't sent: {content}");
         assert_eq!(content["fromTheFuture"], json!({ "a": 1 }), "{key}");
         for (path, part) in [("options", "fromTheFuture"), ("auth", "fromTheFuture")] {
             if sent[path].get(part).is_some() {

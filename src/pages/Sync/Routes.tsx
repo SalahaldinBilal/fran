@@ -67,7 +67,7 @@ const AREAS: Area[] = [
     feature: "git",
     lines: [
       { id: "repositories", label: "Repositories", hint: "Names, groups and remotes, never where they are on a computer" },
-      { id: "gitAccounts", label: "Accounts and author profiles", hint: "GitHub sign-ins and who commits are made as. Tokens go with passwords" },
+      { id: "gitAccounts", label: "Accounts and signing keys", hint: "GitHub sign-ins and the keys that sign commits. Tokens go with passwords" },
     ],
   },
   {

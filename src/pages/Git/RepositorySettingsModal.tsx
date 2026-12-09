@@ -214,19 +214,6 @@ function RepositorySettingsModal() {
     return own === null || own === undefined ? DEFAULT : String(own);
   });
 
-  const authorHint = createMemo(() => {
-    const loaded = settings();
-    const global = [loaded?.globalName, loaded?.globalEmail && `<${loaded.globalEmail}>`].filter(Boolean).join(" ");
-    const fallback = forge.profiles().length > 0 ? "a profile for its group or server, else your git config" : "your git config";
-    return global && forge.profiles().length === 0 ? `Empty uses ${fallback}: ${global}.` : `Empty uses ${fallback}.`;
-  });
-
-  const profileItems = createMemo<SelectItem<string>[]>(() => [
-    { value: DEFAULT, label: "None, use the fields below" },
-    ...forge.profiles().map(profile => ({ value: profile.id, label: `${profile.authorName} <${profile.email}>` })),
-  ]);
-  const profile = createMemo(() => repository()?.profile ?? DEFAULT);
-
   // Accounts for the host of the repository's forge, when there's more than one to pick from.
   const [forgeInfo, setForgeInfo] = createSignal<ForgeInfo | null>(null);
   createEffect(() => [id(), forge.accounts()] as const, ([opened]) => {
@@ -240,12 +227,18 @@ function RepositorySettingsModal() {
   ]);
   const account = createMemo(() => repository()?.account ?? DEFAULT);
 
-  async function pickProfile(choice: string) {
-    const repositoryId = id();
-    if (!repositoryId) return;
-    await forge.setRepositoryProfile(repositoryId, choice === DEFAULT ? null : choice);
-    await git.loadRepositories();
-  }
+  // Who an empty author commits as: the repository's account, else git's own config.
+  const fallbackAuthor = createMemo(() => {
+    const picked = hostAccounts().find(known => known.id === repository()?.account) ?? hostAccounts()[0];
+    if (picked?.email) return { name: picked.name ?? picked.login, email: picked.email, from: `its account, ${forge.describe(picked)}` };
+    const loaded = settings();
+    return { name: loaded?.globalName ?? "", email: loaded?.globalEmail ?? "", from: "your git config" };
+  });
+  const authorHint = createMemo(() => {
+    const { name, email, from } = fallbackAuthor();
+    const who = [name, email && `<${email}>`].filter(Boolean).join(" ");
+    return who ? `Empty commits as ${from}: ${who}. Git in a terminal still uses the repository's config.` : `Empty uses ${from}.`;
+  });
 
   const throughItems = createMemo<SelectItem<string>[]>(() => [
     { value: DEFAULT, label: "Directly" },
@@ -354,22 +347,15 @@ function RepositorySettingsModal() {
               </form>
             </FieldSection>
 
-            <FieldSection title="Author for this repository" description={profile() === DEFAULT ? authorHint() : "Commits, merges and tags made in Fran use the profile. Git in a terminal still uses the repository's config."}>
-              <Show when={forge.profiles().length > 0}>
-                <Field label="Profile">
-                  <Select value={profile()} items={profileItems()} onChange={choice => void pickProfile(choice)} />
+            <FieldSection title="Author for this repository" description={authorHint()}>
+              <FieldRow>
+                <Field label="Name" grow>
+                  <Input value={authorName()} onValue={setAuthorName} onBlur={() => void saveAuthor()} placeholder={fallbackAuthor().name} />
                 </Field>
-              </Show>
-              <Show when={profile() === DEFAULT}>
-                <FieldRow>
-                  <Field label="Name" grow>
-                    <Input value={authorName()} onValue={setAuthorName} onBlur={() => void saveAuthor()} placeholder={loaded().globalName ?? ""} />
-                  </Field>
-                  <Field label="Email" grow>
-                    <Input value={authorEmail()} onValue={setAuthorEmail} onBlur={() => void saveAuthor()} placeholder={loaded().globalEmail ?? ""} />
-                  </Field>
-                </FieldRow>
-              </Show>
+                <Field label="Email" grow>
+                  <Input value={authorEmail()} onValue={setAuthorEmail} onBlur={() => void saveAuthor()} placeholder={fallbackAuthor().email} />
+                </Field>
+              </FieldRow>
             </FieldSection>
 
             <FieldSection title="Ignored files" description="The .gitignore at the top of the repository, saved as you type.">

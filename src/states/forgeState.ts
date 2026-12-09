@@ -1,7 +1,7 @@
 import { createMemo, createRoot, createSignal, createStore } from "solid-js";
 import { immediateWrite } from "@core/helpers/immediateWrite";
 import { safeInvoke } from "@core/helpers/safeInvoke";
-import { AccountsView, BranchAccess, DeviceStart, ForgeAccount, ForgeInfo, ForgeIssue, ForgeUser, GitProfile, ProfileDraft, Repository } from "@core/types";
+import { AccountsView, BranchAccess, DeviceStart, ForgeAccount, ForgeInfo, ForgeIssue, ForgeUser, Repository, SigningRule, SigningRuleDraft } from "@core/types";
 import useToastState from "./toastState";
 import usePromptState from "./promptState";
 import { errorMessage, isAppError } from "@core/helpers/errors";
@@ -23,7 +23,7 @@ export type DeviceSignIn = DeviceStart & { waiting: boolean };
 
 function useForgeStateInner() {
   const { pushError, pushToast } = useToastState;
-  const [view, setView] = createSignal<AccountsView>({ version: 1, accounts: [], profiles: [], signedOut: [], deviceSignIn: false });
+  const [view, setView] = createSignal<AccountsView>({ version: 1, accounts: [], signingKeys: [], signedOut: [], deviceSignIn: false });
   const [device, setDevice] = createSignal<DeviceSignIn | null>(null);
   const [tokenFor, setTokenFor] = createSignal<string | null>(null);
   const [pictures, writePictures] = createStore<Record<string, string | null>>({});
@@ -36,7 +36,7 @@ function useForgeStateInner() {
   let picturesRunning = 0;
 
   const accounts = createMemo(() => view().accounts);
-  const profiles = createMemo(() => view().profiles);
+  const signingKeys = createMemo(() => view().signingKeys);
   // Each account's organizations, and whether repositories the accounts can see are private, by `host/owner/name`.
   const [orgs, setOrgs] = createSignal<Record<string, string[]>>({});
   const [visibility, setVisibility] = createSignal<Record<string, { private: boolean, fork: boolean }>>({});
@@ -205,26 +205,25 @@ function useForgeStateInner() {
     }
   }
 
-  async function saveProfile(draft: ProfileDraft): Promise<GitProfile> {
-    const saved = await safeInvoke("forge_save_profile", { draft });
+  async function setAccountSigningKey(accountId: string, key: string | null) {
+    try {
+      await safeInvoke("forge_set_account_signing_key", { accountId, key });
+      await load();
+    } catch (error) {
+      pushError(error);
+    }
+  }
+
+  async function saveSigningKey(draft: SigningRuleDraft): Promise<SigningRule> {
+    const saved = await safeInvoke("forge_save_signing_key", { draft });
     await load();
     return saved;
   }
 
-  async function deleteProfile(id: string) {
-    const known = profiles().find(profile => profile.id === id);
-    if (!known) return;
-    const sure = await usePromptState.confirm({
-      title: "Delete profile",
-      message: `Delete the profile ${known.authorName} <${known.email}>? Repositories that used it commit as git's own settings say again.`,
-      confirmLabel: "Delete",
-      danger: true,
-    });
-    if (!sure) return;
+  async function deleteSigningKey(id: string) {
     try {
-      await safeInvoke("forge_delete_profile", { id });
+      await safeInvoke("forge_delete_signing_key", { id });
       await load();
-      void import("./gitState").then(module => module.default.loadRepositories());
     } catch (error) {
       pushError(error);
     }
@@ -356,18 +355,10 @@ function useForgeStateInner() {
     }
   }
 
-  async function setRepositoryProfile(repository: string, profile: string | null) {
-    try {
-      await safeInvoke("git_set_repository_profile", { id: repository, profile });
-    } catch (error) {
-      pushError(error);
-    }
-  }
-
   return {
     view,
     accounts,
-    profiles,
+    signingKeys,
     load,
     account,
     signedOut,
@@ -381,8 +372,9 @@ function useForgeStateInner() {
     addToken,
     removeAccount,
     addSigningKey,
-    saveProfile,
-    deleteProfile,
+    setAccountSigningKey,
+    saveSigningKey,
+    deleteSigningKey,
     info,
     forgetInfo,
     issuesOf,
@@ -392,7 +384,6 @@ function useForgeStateInner() {
     userPicture,
     fork,
     setRepositoryAccount,
-    setRepositoryProfile,
     orgsOf,
     privacyOf,
     forkOf,

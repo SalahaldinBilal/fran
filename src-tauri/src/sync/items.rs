@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::state::Category;
 use crate::connections::{ConnectionProfile, ConnectionStore, PRESHARED_KEY_SLOT, PRIVATE_KEY_SLOT, TLS_KEY_SLOT};
 use crate::error::{AppError, AppResult};
-use crate::forge::accounts::{AccountStore, ForgeAccount, GitProfile};
+use crate::forge::accounts::{AccountStore, ForgeAccount, OldProfile, SigningRule};
 use crate::git_store::{GitLocalStore, Repository, RepositoryStore, forget_local};
 use crate::saved_queries::{SavedQuery, SavedQueryStore};
 use crate::secrets::{NamedSecret, SecretsStore};
@@ -37,7 +37,9 @@ pub const VAULT: &str = "vault";
 pub const ORDER: &str = "order";
 pub const REPOSITORY: &str = "repository";
 pub const FORGE_ACCOUNT: &str = "forgeAccount";
+/// An author profile from before accounts carried the author. Only taken in, turned into a signing key.
 pub const GIT_PROFILE: &str = "gitProfile";
+pub const GIT_SIGNING_KEY: &str = "gitSigningKey";
 /// A setting added after 0.4.1, which deletes `setting:` items it doesn't know the next time its settings change.
 pub const PREF: &str = "pref";
 
@@ -103,7 +105,7 @@ pub fn category_of(key: &str) -> Option<Category> {
         SECRET => Category::Secrets,
         VAULT => vault_category(id),
         REPOSITORY => Category::Repositories,
-        FORGE_ACCOUNT | GIT_PROFILE => Category::GitAccounts,
+        FORGE_ACCOUNT | GIT_PROFILE | GIT_SIGNING_KEY => Category::GitAccounts,
         // Built and applied by the engine from sync.json, see `shared_routes`.
         "routes" if id == "categories" || id == "git" => Category::Settings,
         ORDER => match id {
@@ -229,7 +231,6 @@ pub fn references(item: &Item) -> Vec<String> {
         SAVED_QUERY => optional(content, "connectionId", CONNECTION, &mut found),
         REPOSITORY => {
             optional(content, "account", FORGE_ACCOUNT, &mut found);
-            optional(content, "profile", GIT_PROFILE, &mut found);
             if let Some(through) = content.get("connectThrough") {
                 match through.get("kind").and_then(Value::as_str) {
                     Some("sshHost") => optional(through, "id", SSH_HOST, &mut found),
@@ -238,7 +239,8 @@ pub fn references(item: &Item) -> Vec<String> {
                 }
             }
         }
-        GIT_PROFILE => optional(content, "signingKey", KEY, &mut found),
+        FORGE_ACCOUNT | GIT_PROFILE => optional(content, "signingKey", KEY, &mut found),
+        GIT_SIGNING_KEY => optional(content, "key", KEY, &mut found),
         _ => {}
     }
     if let Some(refs) = content.get("secretRefs").and_then(Value::as_object) {
@@ -364,8 +366,8 @@ impl Stores {
         for account in &accounts.accounts {
             found.add(FORGE_ACCOUNT, &account.id, None, &format!("{} on {}", account.login, account.host), account)?;
         }
-        for profile in &accounts.profiles {
-            found.add(GIT_PROFILE, &profile.id, None, &format!("{} <{}>", profile.author_name, profile.email), profile)?;
+        for rule in &accounts.signing_keys {
+            found.add(GIT_SIGNING_KEY, &rule.id, None, "Signing key", rule)?;
         }
 
         if let Some(Value::Object(settings)) = self.settings.read(|file| file.settings.clone())? {
@@ -518,10 +520,19 @@ impl Stores {
                 })
             }
             GIT_PROFILE => {
-                let mut profile: GitProfile = parsed(content)?;
+                let mut profile: OldProfile = parsed(content)?;
                 profile.id = id.to_string();
                 self.accounts.update(|file| {
-                    replace_or_push(&mut file.profiles, profile, |existing| existing.id == id);
+                    file.profiles.push(profile);
+                    file.take_old_profiles();
+                    Ok(())
+                })
+            }
+            GIT_SIGNING_KEY => {
+                let mut rule: SigningRule = parsed(content)?;
+                rule.id = id.to_string();
+                self.accounts.update(|file| {
+                    replace_or_push(&mut file.signing_keys, rule, |existing| existing.id == id);
                     Ok(())
                 })
             }
@@ -645,8 +656,8 @@ impl Stores {
                 file.accounts.retain(|account| account.id != id);
                 Ok(())
             })?,
-            GIT_PROFILE => self.accounts.update(|file| {
-                file.profiles.retain(|profile| profile.id != id);
+            GIT_SIGNING_KEY => self.accounts.update(|file| {
+                file.signing_keys.retain(|rule| rule.id != id);
                 Ok(())
             })?,
             VAULT => {
@@ -686,7 +697,7 @@ fn as_stored(key: &str, content: &Value) -> Option<Value> {
         SECRET => reshaped::<NamedSecret>(content),
         REPOSITORY => reshaped::<Repository>(content),
         FORGE_ACCOUNT => reshaped::<ForgeAccount>(content),
-        GIT_PROFILE => reshaped::<GitProfile>(content),
+        GIT_SIGNING_KEY => reshaped::<SigningRule>(content),
         _ => None,
     }
 }
@@ -827,20 +838,13 @@ mod tests {
             owner: None,
             pinned: None,
             label: "app".into(),
-            content: json!({ "account": "a1", "profile": "p1", "connectThrough": through }),
+            content: json!({ "account": "a1", "connectThrough": through }),
         };
-        assert_eq!(references(&repository(json!({ "kind": "sshHost", "id": "h1" }))), ["forgeAccount:a1", "gitProfile:p1", "sshHost:h1"]);
-        assert_eq!(references(&repository(json!({ "kind": "vpn", "id": "v1" }))), ["forgeAccount:a1", "gitProfile:p1", "vpn:v1"]);
+        assert_eq!(references(&repository(json!({ "kind": "sshHost", "id": "h1" }))), ["forgeAccount:a1", "sshHost:h1"]);
+        assert_eq!(references(&repository(json!({ "kind": "vpn", "id": "v1" }))), ["forgeAccount:a1", "vpn:v1"]);
 
-        let profile = Item {
-            key: "gitProfile:p1".into(),
-            category: Category::GitAccounts,
-            group: None,
-            owner: None,
-            pinned: None,
-            label: "Me <me@work.example>".into(),
-            content: json!({ "authorName": "Me", "email": "me@work.example", "signingKey": "k1" }),
-        };
-        assert_eq!(references(&profile), ["key:k1"]);
+        let git_item = |key: &str, content: Value| Item { key: key.into(), category: Category::GitAccounts, group: None, owner: None, pinned: None, label: "git".into(), content };
+        assert_eq!(references(&git_item("forgeAccount:a1", json!({ "login": "me", "signingKey": "k1" }))), ["key:k1"]);
+        assert_eq!(references(&git_item("gitSigningKey:s1", json!({ "key": "k2", "use": "backup" }))), ["key:k2"]);
     }
 }

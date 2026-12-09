@@ -92,8 +92,6 @@ export type Repository = {
   autoFetchMinutes: number | null,
   // The forge account it signs in with. Missing takes the first one for its remote's host.
   account?: string | null,
-  // The author profile its commits use. Missing takes one for its group or host.
-  profile?: string | null,
   // What git's connections go through. A saved SSH host on an ssh remote's address logs in by itself.
   connectThrough?: ConnectThrough | null,
   // Null when it isn't on this computer.

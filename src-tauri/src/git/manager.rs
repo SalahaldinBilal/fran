@@ -487,23 +487,21 @@ impl GitManager {
         }
     }
 
-    /// Who the repository's commits are made as: its picked profile, else one for its group or host when its own
-    /// config names no author, else git's config.
+    /// Who the repository's commits are made as: its account, unless its own config names an author, else git's
+    /// config. Signed with the key `signing_key_for` picks.
     pub async fn apply_author(&self, repo: &OpenRepo) {
         let Some(sources) = &self.authors else {
             return;
         };
         let repository = sources.repositories.read(|file| file.repositories.iter().find(|saved| saved.id == repo.repository).cloned()).ok().flatten();
         let accounts = sources.accounts.read(Clone::clone).unwrap_or_default();
-        let profile = match &repository {
-            None => None,
-            Some(repository) => match accounts.profile_for(repository, true) {
-                Some(picked) => Some(picked.clone()),
-                None if accounts.profiles.is_empty() || repo.checkout().has_own_author().await => None,
-                None => accounts.profile_for(repository, false).cloned(),
-            },
+        let account = repository.as_ref().and_then(|repository| accounts.account_of(repository)).cloned();
+        let key = repository.as_ref().and_then(|repository| accounts.signing_key_for(repository, account.as_ref()));
+        let author = match account.as_ref().and_then(|account| Some((account.author_name(), account.email.clone()?))) {
+            Some(author) if !repo.checkout().has_own_author().await => Some(author),
+            _ => None,
         };
-        let signing = match profile.as_ref().and_then(|profile| profile.signing_key.as_deref()).map(|key| sources.transport.signer(key)) {
+        let signing = match key.as_deref().map(|key| sources.transport.signer(key)) {
             Some((public_key, signer)) => match sources.helper.get().await {
                 Ok(server) => Some(Signing { server, public_key, signer }),
                 Err(error) => {
@@ -514,10 +512,10 @@ impl GitManager {
             None => None,
         };
         repo.checkout().sign_with(signing);
-        repo.checkout().commit_as(profile.map(|profile| (profile.author_name, profile.email)));
+        repo.checkout().commit_as(author);
     }
 
-    /// After a profile or a repository's pick changed, here or on another computer.
+    /// After an account, a signing key or a repository's account changed, here or on another computer.
     pub async fn apply_authors(&self) {
         let open: Vec<Arc<OpenRepo>> = self.open.lock().map(|open| open.values().cloned().collect()).unwrap_or_default();
         for repo in open {
@@ -650,6 +648,8 @@ impl GitManager {
         let open: Vec<Arc<OpenRepo>> = self.open.lock().map(|open| open.values().cloned().collect()).unwrap_or_default();
         for repo in open.into_iter().filter(|repo| repo.checkout().common_dir() == common_dir) {
             let _ = repo.checkout().reload_config().await;
+            // An author set in the repository's own config takes over from its account's.
+            self.apply_author(&repo).await;
         }
     }
 

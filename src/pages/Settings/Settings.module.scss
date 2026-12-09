@@ -295,6 +295,11 @@
   flex-direction: column;
 }
 
+.AccountKey {
+  flex-shrink: 0;
+  width: 200px;
+}
+
 .LogRow {
   display: flex;
   align-items: center;

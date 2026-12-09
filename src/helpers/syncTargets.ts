@@ -24,7 +24,7 @@ export const SYNC_CATEGORIES: readonly { id: SyncCategory, label: string, hint?:
   { id: "passwords", label: "Passwords and secret values", hint: "Readable on every computer signed into that cloud." },
   { id: "privateKeys", label: "Private keys", hint: "SSH keys kept in the vault, VPN client keys, TLS and preshared keys." },
   { id: "repositories", label: "Git repositories", hint: "Names, groups and remotes. Where each one is stays on its computer." },
-  { id: "gitAccounts", label: "Git accounts and author profiles", hint: "GitHub sign-ins and who commits are made as. Their tokens follow the passwords row." },
+  { id: "gitAccounts", label: "Git accounts and signing keys", hint: "GitHub sign-ins and the keys that sign commits. Their tokens follow the passwords row." },
 ];
 
 const KIND_LABELS: Record<string, string> = {
@@ -44,6 +44,7 @@ const KIND_LABELS: Record<string, string> = {
   repository: "Repository",
   forgeAccount: "Git account",
   gitProfile: "Author profile",
+  gitSigningKey: "Signing key",
   secret: "Secret",
   vault: "Password or key",
   order: "Order",

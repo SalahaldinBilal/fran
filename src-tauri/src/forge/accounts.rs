@@ -1,4 +1,5 @@
-//! Sign-ins on forges and author profiles, in `git_accounts.json`, which syncs. Tokens are in the vault.
+//! Sign-ins on forges, who commits are made as and which keys sign them, in `git_accounts.json`, which syncs. Tokens
+//! are in the vault.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -46,21 +47,49 @@ pub struct ForgeAccount {
     /// Unix seconds, for a token GitHub said expires.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_expires_at: Option<i64>,
+    /// What its commits are made with, from the forge when it signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// A saved SSH key that signs its commits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_key: Option<String>,
 }
 
-/// Who commits are made as, for the repositories it covers.
+impl ForgeAccount {
+    pub fn author_name(&self) -> String {
+        self.name.clone().filter(|name| !name.trim().is_empty()).unwrap_or_else(|| self.login.clone())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyUse {
+    /// Signs where the account has no key, or there's no account.
+    #[default]
+    Backup,
+    /// Signs instead of the account's key.
+    Override,
+}
+
+/// A saved SSH key that signs commits apart from the accounts' own keys.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct GitProfile {
+pub struct SigningRule {
     pub id: String,
-    pub author_name: String,
-    pub email: String,
-    /// Remote hosts whose repositories use it, like `github.com`.
-    pub hosts: Vec<String>,
-    /// Repository groups that use it.
+    pub key: String,
+    #[serde(rename = "use")]
+    pub use_as: KeyUse,
+    /// Repository groups it's for. None for every repository.
     pub groups: Vec<String>,
-    /// A saved SSH key that signs its commits.
-    #[serde(skip_serializing_if = "Option::is_none")]
+}
+
+/// An author profile from before accounts carried the author. Only its key is kept.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OldProfile {
+    pub id: String,
+    pub hosts: Vec<String>,
+    pub groups: Vec<String>,
     pub signing_key: Option<String>,
 }
 
@@ -69,12 +98,14 @@ pub struct GitProfile {
 pub struct AccountsFile {
     pub version: u32,
     pub accounts: Vec<ForgeAccount>,
-    pub profiles: Vec<GitProfile>,
+    pub signing_keys: Vec<SigningRule>,
+    #[serde(skip_serializing)]
+    pub profiles: Vec<OldProfile>,
 }
 
 impl Default for AccountsFile {
     fn default() -> Self {
-        Self { version: FILE_VERSION, accounts: Vec::new(), profiles: Vec::new() }
+        Self { version: FILE_VERSION, accounts: Vec::new(), signing_keys: Vec::new(), profiles: Vec::new() }
     }
 }
 
@@ -83,20 +114,37 @@ impl AccountsFile {
         self.accounts.iter().find(|account| account.id == id)
     }
 
-    /// The profile picked for the repository, else one for its group, else one for a host of its remotes. `picked_only`
-    /// leaves out the ones that only match, for a repository whose own config names an author.
-    pub fn profile_for(&self, repository: &Repository, picked_only: bool) -> Option<&GitProfile> {
-        if let Some(id) = &repository.profile {
-            return self.profiles.iter().find(|profile| &profile.id == id);
+    /// The account the repository's commits are made as: its picked one, else the first for a host of its remotes.
+    pub fn account_of(&self, repository: &Repository) -> Option<&ForgeAccount> {
+        repository.remotes.iter().filter_map(|remote| host_of(&remote.url)).find_map(|host| super::account_for(self, &host, repository.account.as_deref()))
+    }
+
+    /// An override, else the account's own key, else a backup. Of each, one naming the repository's group comes before
+    /// one for every repository.
+    pub fn signing_key_for(&self, repository: &Repository, account: Option<&ForgeAccount>) -> Option<String> {
+        let rule = |use_as: KeyUse| {
+            let fitting = || self.signing_keys.iter().filter(move |rule| rule.use_as == use_as);
+            let in_group = repository.group.as_ref().and_then(|group| fitting().find(|rule| rule.groups.contains(group)));
+            in_group.or_else(|| fitting().find(|rule| rule.groups.is_empty())).map(|rule| rule.key.clone())
+        };
+        rule(KeyUse::Override).or_else(|| account.and_then(|account| account.signing_key.clone())).or_else(|| rule(KeyUse::Backup))
+    }
+
+    /// Moves the keys of old author profiles: to the account on one of its hosts when it named no group and that account
+    /// has no key yet, else to a key of its own, an override for its groups or a backup.
+    pub fn take_old_profiles(&mut self) {
+        for profile in std::mem::take(&mut self.profiles) {
+            let Some(key) = profile.signing_key.filter(|key| !key.is_empty()) else { continue };
+            let hosts: Vec<String> = profile.hosts.iter().map(|host| host.to_lowercase()).collect();
+            let account = profile.groups.is_empty().then(|| self.accounts.iter_mut().find(|account| hosts.contains(&account.host) && account.signing_key.is_none())).flatten();
+            match account {
+                Some(account) => account.signing_key = Some(key),
+                None => {
+                    let use_as = if profile.groups.is_empty() { KeyUse::Backup } else { KeyUse::Override };
+                    self.signing_keys.push(SigningRule { id: profile.id, key, use_as, groups: profile.groups });
+                }
+            }
         }
-        if picked_only {
-            return None;
-        }
-        let in_group = repository.group.as_ref().and_then(|group| self.profiles.iter().find(|profile| profile.groups.contains(group)));
-        in_group.or_else(|| {
-            let hosts: Vec<String> = repository.remotes.iter().filter_map(|remote| host_of(&remote.url)).collect();
-            self.profiles.iter().find(|profile| profile.hosts.iter().any(|host| hosts.contains(&host.to_lowercase())))
-        })
     }
 }
 
@@ -110,6 +158,12 @@ static REFUSED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// Installed once at start, so the passwords page can name the account a token belongs to and tokens can be refreshed.
 pub fn install(store: Arc<AccountStore>, vault: Arc<Vault>) {
+    if store.read(|file| !file.profiles.is_empty()).unwrap_or(false) {
+        let _ = store.update(|file| {
+            file.take_old_profiles();
+            Ok(())
+        });
+    }
     let _ = STORE.set(store);
     let _ = VAULT.set(vault);
 }

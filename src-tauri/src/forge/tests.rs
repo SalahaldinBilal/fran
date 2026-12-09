@@ -11,7 +11,7 @@ use axum::routing::{get, post};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::accounts::{AccountsFile, GitProfile, login_for, same_host};
+use super::accounts::{AccountsFile, login_for, same_host};
 use super::changes::{ChangeFilter, ChangeState, CheckStatus, ChecksState, EventKind, LineComment, MergeMethod, Mergeable, ReviewDraft, ReviewEvent, ReviewState, Side, TimelineItem};
 use super::github::{self, Endpoints, GitHub, Poll, avatar_url, iso_millis};
 use super::http::Kept;
@@ -522,34 +522,63 @@ fn git_gets_the_picked_accounts_token_only_over_https_and_only_for_its_host() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_repository_takes_its_picked_profile_then_its_groups_then_its_hosts() {
-    let mut file = account_file();
-    let profile = |id: &str, hosts: &[&str], groups: &[&str]| GitProfile {
-        id: id.into(),
-        author_name: id.into(),
-        email: format!("{id}@example.com"),
-        hosts: hosts.iter().map(|host| host.to_string()).collect(),
-        groups: groups.iter().map(|group| group.to_string()).collect(),
-        signing_key: None,
-    };
-    file.profiles = vec![profile("by-host", &["github.com"], &[]), profile("by-group", &[], &["Work"]), profile("picked", &[], &[])];
-    let mut repository = Repository {
+fn repository_on(url: &str) -> Repository {
+    Repository {
         id: "r1".into(),
         name: "app".into(),
         color: None,
         group: None,
-        remotes: vec![RepositoryRemote { name: "origin".into(), url: "git@GitHub.com:fran/app.git".into() }],
+        remotes: vec![RepositoryRemote { name: "origin".into(), url: url.into() }],
         auto_fetch_minutes: None,
         account: None,
-        profile: None,
         connect_through: None,
-    };
-    let chosen = |repository: &Repository, picked_only: bool| file.profile_for(repository, picked_only).map(|profile| profile.id.clone());
-    assert_eq!(chosen(&repository, false).as_deref(), Some("by-host"));
-    assert_eq!(chosen(&repository, true), None, "its own config names an author, so only a pick counts");
-    repository.group = Some("Work".into());
-    assert_eq!(chosen(&repository, false).as_deref(), Some("by-group"));
-    repository.profile = Some("picked".into());
-    assert_eq!(chosen(&repository, true).as_deref(), Some("picked"));
+    }
+}
+
+#[test]
+fn commits_are_signed_by_an_override_then_the_accounts_key_then_a_backup() {
+    let mut file = account_file();
+    file.accounts[0].signing_key = Some("work-key".into());
+    file.signing_keys = serde_json::from_value(json!([
+        { "id": "b-all", "key": "laptop", "use": "backup", "groups": [] },
+        { "id": "o-oss", "key": "yubikey", "use": "override", "groups": ["Open source"] },
+    ]))
+    .unwrap();
+    let mut repository = repository_on("git@GitHub.com:fran/app.git");
+    let key = |repository: &Repository| file.signing_key_for(repository, file.account_of(repository));
+    assert_eq!(file.account_of(&repository).map(|account| account.id.as_str()), Some("work"), "the first account for an ssh remote's host");
+    assert_eq!(key(&repository).as_deref(), Some("work-key"));
+    repository.account = Some("home".into());
+    assert_eq!(key(&repository).as_deref(), Some("laptop"), "the picked account has no key");
+    repository.group = Some("Open source".into());
+    assert_eq!(key(&repository).as_deref(), Some("yubikey"));
+    assert_eq!(key(&repository_on("https://gitlab.com/fran/app.git")).as_deref(), Some("laptop"), "no account there");
+}
+
+#[test]
+fn an_old_profiles_key_goes_to_its_hosts_account_or_becomes_a_key_of_its_own() {
+    let mut file: AccountsFile = serde_json::from_value(json!({
+        "version": 1,
+        "accounts": [{ "id": "work", "kind": "github", "host": "github.com", "login": "fran-work", "tokenKind": "device" }],
+        "profiles": [
+            { "id": "p1", "authorName": "Fran", "email": "fran@example.com", "hosts": ["GitHub.com"], "groups": [], "signingKey": "k1" },
+            { "id": "p2", "authorName": "Fran", "email": "fran@corp.example", "hosts": [], "groups": ["Work"], "signingKey": "k2" },
+            { "id": "p3", "authorName": "Fran", "email": "fran@home.example", "hosts": ["gitlab.com"], "groups": [] },
+        ],
+    }))
+    .unwrap();
+    file.take_old_profiles();
+    assert_eq!(file.accounts[0].signing_key.as_deref(), Some("k1"));
+    let kept: Vec<(String, String, Vec<String>)> = file.signing_keys.iter().map(|rule| (rule.key.clone(), format!("{:?}", rule.use_as), rule.groups.clone())).collect();
+    assert_eq!(kept, [("k2".to_string(), "Override".to_string(), vec!["Work".to_string()])]);
+    assert!(serde_json::to_value(&file).unwrap().get("profiles").is_none(), "profiles aren't written back");
+}
+
+#[test]
+fn an_account_commits_with_its_public_primary_email_else_its_noreply_address() {
+    let user = json!({ "id": 583231, "login": "octocat" });
+    let email = |visibility: Value| json!([{ "email": "octocat@github.com", "primary": true, "verified": true, "visibility": visibility }, { "email": "other@example.com", "primary": false, "verified": true, "visibility": null }]);
+    assert_eq!(github::commit_email_of(&user, email(json!("public")).as_array().unwrap(), "github.com").as_deref(), Some("octocat@github.com"));
+    assert_eq!(github::commit_email_of(&user, email(json!("private")).as_array().unwrap(), "github.com").as_deref(), Some("583231+octocat@users.noreply.github.com"));
+    assert_eq!(github::commit_email_of(&user, &[], "git.corp.example").as_deref(), Some("583231+octocat@users.noreply.git.corp.example"), "a token that can't list emails");
 }

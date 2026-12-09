@@ -11,27 +11,26 @@ export type ForgeAccount = {
   name: string | null,
   avatarUrl: string | null,
   tokenKind: TokenKind,
-};
-
-// Who commits are made as, for the repositories it covers.
-export type GitProfile = {
-  id: string,
-  authorName: string,
-  email: string,
-  hosts: string[],
-  groups: string[],
+  // What its commits are made with. Missing until it's read from the forge.
+  email?: string | null,
   // A saved SSH key its commits and tags are signed with.
   signingKey?: string | null,
 };
 
-export type SigningKeyAdded = "added" | "alreadyThere";
+// A backup signs where the account has no key or there's no account, an override instead of the account's key.
+export type KeyUse = "backup" | "override";
 
-export type ProfileDraft =Omit<GitProfile, "id"> & { id: string | null };
+// A saved SSH key that signs commits apart from the accounts' own keys. No groups means every repository.
+export type SigningRule = { id: string, key: string, use: KeyUse, groups: string[] };
+
+export type SigningRuleDraft = Omit<SigningRule, "id"> & { id: string | null };
+
+export type SigningKeyAdded = "added" | "alreadyThere";
 
 export type AccountsView = {
   version: number,
   accounts: ForgeAccount[],
-  profiles: GitProfile[],
+  signingKeys: SigningRule[],
   // Accounts whose token isn't on this computer.
   signedOut: string[],
   // Signing in through the browser is set up in this build.

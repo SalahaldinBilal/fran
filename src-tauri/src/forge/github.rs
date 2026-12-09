@@ -87,6 +87,17 @@ fn repo_of(value: &Value) -> Option<ForgeRepo> {
     })
 }
 
+/// The primary email when the account shows it, else its noreply address, so "Keep my email addresses private" holds.
+pub fn commit_email_of(user: &Value, emails: &[Value], host: &str) -> Option<String> {
+    let primary = emails.iter().find(|email| email.get("primary").and_then(Value::as_bool) == Some(true));
+    let public = primary.filter(|email| matches!(email.get("visibility").and_then(Value::as_str), Some("public") | None));
+    if let Some(address) = public.and_then(|email| text(email, "email")) {
+        return Some(address);
+    }
+    let id = user.get("id").and_then(Value::as_u64)?;
+    Some(format!("{id}+{}@users.noreply.{host}", text(user, "login")?))
+}
+
 fn user_of(value: &Value) -> Option<ForgeUser> {
     Some(ForgeUser { login: text(value, "login")?, name: text(value, "name"), avatar_url: text(value, "avatar_url") })
 }
@@ -336,6 +347,13 @@ impl Forge for GitHub {
 
     async fn viewer(&self) -> AppResult<ForgeUser> {
         user_of(&self.get("user").await?).ok_or_else(|| AppError::general("GitHub didn't say who this token belongs to"))
+    }
+
+    async fn commit_email(&self) -> AppResult<String> {
+        let user = self.get("user").await?;
+        // A pasted token without `user:email` can't list them, which leaves the noreply address.
+        let emails = self.list("user/emails").await.unwrap_or_default();
+        commit_email_of(&user, &emails, &self.host()).ok_or_else(|| AppError::general("GitHub didn't say who this token belongs to"))
     }
 
     async fn owners(&self) -> AppResult<Vec<String>> {

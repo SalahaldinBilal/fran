@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use zeroize::Zeroizing;
 
-use super::accounts::{AccountStore, AccountsFile, ForgeAccount, GitProfile, TokenKind, owner, save_grant, token};
+use super::accounts::{AccountStore, AccountsFile, ForgeAccount, KeyUse, SigningRule, TokenKind, owner, save_grant, token};
 use super::avatars::Avatars;
 use super::github::{self, Endpoints, GitHub, Grant, Poll};
 use super::http::Kept;
@@ -79,17 +79,50 @@ fn view(accounts: &AccountStore, vault: &Vault) -> AppResult<AccountsView> {
     Ok(AccountsView { file, signed_out, device_sign_in: !github::CLIENT_ID.is_empty() })
 }
 
+/// Accounts saved before they carried an email get it here, once their token is on this computer.
 #[tauri::command]
-pub async fn forge_accounts(accounts: State<'_, Arc<AccountStore>>, vault: State<'_, Arc<Vault>>) -> AppResult<AccountsView> {
+pub async fn forge_accounts(manager: State<'_, Arc<GitManager>>, forges: State<'_, Arc<Forges>>, accounts: State<'_, Arc<AccountStore>>, vault: State<'_, Arc<Vault>>) -> AppResult<AccountsView> {
+    let missing: Vec<ForgeAccount> = accounts.read(|file| file.accounts.iter().filter(|account| account.email.is_none()).cloned().collect())?;
+    let mut found = Vec::new();
+    for account in missing.iter().filter(|account| token(&vault, account).is_ok()) {
+        if let Ok(email) = forges.forge(account.kind, &account.host, Some(account), &vault)?.commit_email().await {
+            found.push((account.id.clone(), email));
+        }
+    }
+    if !found.is_empty() {
+        accounts.update(|file| {
+            for (id, email) in found {
+                if let Some(account) = file.accounts.iter_mut().find(|account| account.id == id) {
+                    account.email = Some(email);
+                }
+            }
+            Ok(())
+        })?;
+        manager.apply_authors().await;
+    }
     view(&accounts, &vault)
 }
 
 /// Saves the account behind a token, or gives an account already saved for that login its new token.
-fn save_account(accounts: &AccountStore, vault: &Vault, kind: ForgeKind, host: &str, user: ForgeUser, grant: &Grant, token_kind: TokenKind) -> AppResult<ForgeAccount> {
+async fn save_account(forge: &GitHub, accounts: &AccountStore, vault: &Vault, host: &str, grant: &Grant, token_kind: TokenKind) -> AppResult<ForgeAccount> {
+    let user: ForgeUser = forge.viewer().await?;
+    let email = forge.commit_email().await.ok();
     let existing = accounts.read(|file| file.accounts.iter().find(|account| account.host == host && account.login.eq_ignore_ascii_case(&user.login)).cloned())?;
+    let signing_key = existing.as_ref().and_then(|account| account.signing_key.clone());
     let id = existing.map(|account| account.id).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let token_expires_at = save_grant(vault, &id, grant)?;
-    let account = ForgeAccount { id, kind, host: host.to_string(), login: user.login, name: user.name, avatar_url: user.avatar_url, token_kind, token_expires_at };
+    let account = ForgeAccount {
+        id,
+        kind: ForgeKind::Github,
+        host: host.to_string(),
+        login: user.login,
+        name: user.name,
+        avatar_url: user.avatar_url,
+        token_kind,
+        token_expires_at,
+        email,
+        signing_key,
+    };
     let saved = account.clone();
     accounts.update(move |file| {
         match file.accounts.iter_mut().find(|known| known.id == saved.id) {
@@ -103,6 +136,7 @@ fn save_account(accounts: &AccountStore, vault: &Vault, kind: ForgeKind, host: &
 
 #[tauri::command]
 pub async fn forge_add_token(
+    manager: State<'_, Arc<GitManager>>,
     forges: State<'_, Arc<Forges>>,
     accounts: State<'_, Arc<AccountStore>>,
     vault: State<'_, Arc<Vault>>,
@@ -115,8 +149,10 @@ pub async fn forge_add_token(
         return Err(AppError::general("Paste the whole token"));
     }
     let forge = GitHub::new(Endpoints::for_host(&host), Some(token.clone()), None, forges.kept.clone())?;
-    let user = forge.viewer().await.map_err(|error| if error.message.contains("didn't accept") { AppError::general("GitHub didn't accept that token") } else { error })?;
-    save_account(&accounts, &vault, ForgeKind::Github, &host, user, &Grant { token, refresh: None, expires_in: None }, TokenKind::Pasted)
+    let saved = save_account(&forge, &accounts, &vault, &host, &Grant { token, refresh: None, expires_in: None }, TokenKind::Pasted).await;
+    let saved = saved.map_err(|error| if error.message.contains("didn't accept") { AppError::general("GitHub didn't accept that token") } else { error })?;
+    manager.apply_authors().await;
+    Ok(saved)
 }
 
 #[derive(Serialize)]
@@ -141,7 +177,13 @@ pub async fn forge_device_start(forges: State<'_, Arc<Forges>>) -> AppResult<Dev
 
 /// Waits until the code is entered in the browser, then saves the account. Ends early with `forge_device_cancel`.
 #[tauri::command]
-pub async fn forge_device_finish(forges: State<'_, Arc<Forges>>, accounts: State<'_, Arc<AccountStore>>, vault: State<'_, Arc<Vault>>, id: String) -> AppResult<Option<ForgeAccount>> {
+pub async fn forge_device_finish(
+    manager: State<'_, Arc<GitManager>>,
+    forges: State<'_, Arc<Forges>>,
+    accounts: State<'_, Arc<AccountStore>>,
+    vault: State<'_, Arc<Vault>>,
+    id: String,
+) -> AppResult<Option<ForgeAccount>> {
     loop {
         let (device_code, web, host, interval, until) = {
             let pending = forges.pending.lock().map_err(|_| AppError::general("Signing in is stuck"))?;
@@ -176,8 +218,10 @@ pub async fn forge_device_finish(forges: State<'_, Arc<Forges>>, accounts: State
         if cancelled {
             return Ok(None);
         }
-        let user = GitHub::new(Endpoints::for_host(&host), Some(grant.token.clone()), None, forges.kept.clone())?.viewer().await?;
-        return save_account(&accounts, &vault, ForgeKind::Github, &host, user, &grant, TokenKind::Device).map(Some);
+        let forge = GitHub::new(Endpoints::for_host(&host), Some(grant.token.clone()), None, forges.kept.clone())?;
+        let saved = save_account(&forge, &accounts, &vault, &host, &grant, TokenKind::Device).await?;
+        manager.apply_authors().await;
+        return Ok(Some(saved));
     }
 }
 
@@ -191,7 +235,13 @@ pub fn forge_device_cancel(forges: State<'_, Arc<Forges>>, id: String) {
 /// Forgets the account and its token here and, through sync, everywhere. Repositories that picked it go back to the
 /// first account for their host.
 #[tauri::command]
-pub async fn forge_remove_account(accounts: State<'_, Arc<AccountStore>>, repositories: State<'_, Arc<RepositoryStore>>, vault: State<'_, Arc<Vault>>, id: String) -> AppResult<()> {
+pub async fn forge_remove_account(
+    manager: State<'_, Arc<GitManager>>,
+    accounts: State<'_, Arc<AccountStore>>,
+    repositories: State<'_, Arc<RepositoryStore>>,
+    vault: State<'_, Arc<Vault>>,
+    id: String,
+) -> AppResult<()> {
     let removing = id.clone();
     accounts.update(move |file| {
         file.accounts.retain(|account| account.id != removing);
@@ -207,6 +257,7 @@ pub async fn forge_remove_account(accounts: State<'_, Arc<AccountStore>>, reposi
             Ok(())
         })?;
     }
+    manager.apply_authors().await;
     Ok(())
 }
 
@@ -413,19 +464,10 @@ pub async fn forge_fork(
 }
 
 #[tauri::command]
-pub async fn git_set_repository_account(repositories: State<'_, Arc<RepositoryStore>>, id: String, account: Option<String>) -> AppResult<()> {
+pub async fn git_set_repository_account(manager: State<'_, Arc<GitManager>>, repositories: State<'_, Arc<RepositoryStore>>, id: String, account: Option<String>) -> AppResult<()> {
     repositories.update(move |file| {
         let repository = file.repositories.iter_mut().find(|repository| repository.id == id).ok_or_else(|| AppError::not_found("This repository is gone"))?;
         repository.account = account;
-        Ok(())
-    })
-}
-
-#[tauri::command]
-pub async fn git_set_repository_profile(manager: State<'_, Arc<GitManager>>, repositories: State<'_, Arc<RepositoryStore>>, id: String, profile: Option<String>) -> AppResult<()> {
-    repositories.update(move |file| {
-        let repository = file.repositories.iter_mut().find(|repository| repository.id == id).ok_or_else(|| AppError::not_found("This repository is gone"))?;
-        repository.profile = profile;
         Ok(())
     })?;
     manager.apply_authors().await;
@@ -441,78 +483,76 @@ pub async fn git_set_repository_connect_through(repositories: State<'_, Arc<Repo
     })
 }
 
-/// For profiles and repositories that came from another computer.
+/// For accounts, keys and repositories that came from another computer.
 #[tauri::command]
 pub async fn git_apply_authors(manager: State<'_, Arc<GitManager>>) -> AppResult<()> {
     manager.apply_authors().await;
     Ok(())
 }
 
+fn saved_key(ssh_store: &SshStore, key: Option<String>) -> AppResult<Option<String>> {
+    let key = key.filter(|key| !key.is_empty());
+    match &key {
+        Some(id) if !ssh_store.snapshot()?.keys.iter().any(|saved| &saved.id == id) => Err(AppError::not_found("That key isn't in Fran's SSH keys anymore")),
+        _ => Ok(key),
+    }
+}
+
+/// The saved SSH key the account's commits are signed with. None signs nothing unless a key of the user's own does.
+#[tauri::command]
+pub async fn forge_set_account_signing_key(
+    manager: State<'_, Arc<GitManager>>,
+    accounts: State<'_, Arc<AccountStore>>,
+    ssh_store: State<'_, Arc<SshStore>>,
+    account_id: String,
+    key: Option<String>,
+) -> AppResult<()> {
+    let key = saved_key(&ssh_store, key)?;
+    accounts.update(move |file| {
+        let account = file.accounts.iter_mut().find(|account| account.id == account_id).ok_or_else(|| AppError::not_found("This account is gone"))?;
+        account.signing_key = key;
+        Ok(())
+    })?;
+    manager.apply_authors().await;
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProfileDraft {
+pub struct SigningRuleDraft {
     /// None for a new one.
     id: Option<String>,
-    author_name: String,
-    email: String,
-    #[serde(default)]
-    hosts: Vec<String>,
+    key: String,
+    #[serde(rename = "use")]
+    use_as: KeyUse,
     #[serde(default)]
     groups: Vec<String>,
-    #[serde(default)]
-    signing_key: Option<String>,
 }
 
 #[tauri::command]
-pub async fn forge_save_profile(manager: State<'_, Arc<GitManager>>, accounts: State<'_, Arc<AccountStore>>, ssh_store: State<'_, Arc<SshStore>>, draft: ProfileDraft) -> AppResult<GitProfile> {
-    let author_name = draft.author_name.trim().to_string();
-    let email = draft.email.trim().to_string();
-    if author_name.is_empty() || email.is_empty() {
-        return Err(AppError::general("A profile needs a name and an email"));
-    }
-    if [&author_name, &email].iter().any(|value| value.chars().any(char::is_control)) {
-        return Err(AppError::general("A name or email can't have line breaks in it"));
-    }
-    let tidy = |values: Vec<String>, lower: bool| -> Vec<String> {
-        let mut values: Vec<String> = values.into_iter().map(|value| if lower { value.trim().to_lowercase() } else { value.trim().to_string() }).filter(|value| !value.is_empty()).collect();
-        values.dedup();
-        values
-    };
-    let signing_key = draft.signing_key.filter(|key| !key.is_empty());
-    if let Some(key) = &signing_key
-        && !ssh_store.snapshot()?.keys.iter().any(|saved| &saved.id == key)
-    {
-        return Err(AppError::not_found("That key isn't in Fran's SSH keys anymore"));
-    }
-    let profile = GitProfile { id: draft.id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()), author_name, email, hosts: tidy(draft.hosts, true), groups: tidy(draft.groups, false), signing_key };
-    let saved = profile.clone();
+pub async fn forge_save_signing_key(manager: State<'_, Arc<GitManager>>, accounts: State<'_, Arc<AccountStore>>, ssh_store: State<'_, Arc<SshStore>>, draft: SigningRuleDraft) -> AppResult<SigningRule> {
+    let key = saved_key(&ssh_store, Some(draft.key))?.ok_or_else(|| AppError::general("Pick a key"))?;
+    let mut groups: Vec<String> = draft.groups.into_iter().map(|group| group.trim().to_string()).filter(|group| !group.is_empty()).collect();
+    groups.dedup();
+    let rule = SigningRule { id: draft.id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()), key, use_as: draft.use_as, groups };
+    let saved = rule.clone();
     accounts.update(move |file| {
-        match file.profiles.iter_mut().find(|known| known.id == saved.id) {
+        match file.signing_keys.iter_mut().find(|known| known.id == saved.id) {
             Some(known) => *known = saved,
-            None => file.profiles.push(saved),
+            None => file.signing_keys.push(saved),
         }
         Ok(())
     })?;
     manager.apply_authors().await;
-    Ok(profile)
+    Ok(rule)
 }
 
 #[tauri::command]
-pub async fn forge_delete_profile(manager: State<'_, Arc<GitManager>>, accounts: State<'_, Arc<AccountStore>>, repositories: State<'_, Arc<RepositoryStore>>, id: String) -> AppResult<()> {
-    let removing = id.clone();
+pub async fn forge_delete_signing_key(manager: State<'_, Arc<GitManager>>, accounts: State<'_, Arc<AccountStore>>, id: String) -> AppResult<()> {
     accounts.update(move |file| {
-        file.profiles.retain(|profile| profile.id != removing);
+        file.signing_keys.retain(|rule| rule.id != id);
         Ok(())
     })?;
-    let uses = repositories.read(|file| file.repositories.iter().any(|repository| repository.profile.as_deref() == Some(id.as_str())))?;
-    if uses {
-        repositories.update(|file| {
-            for repository in file.repositories.iter_mut().filter(|repository| repository.profile.as_deref() == Some(id.as_str())) {
-                repository.profile = None;
-            }
-            Ok(())
-        })?;
-    }
     manager.apply_authors().await;
     Ok(())
 }

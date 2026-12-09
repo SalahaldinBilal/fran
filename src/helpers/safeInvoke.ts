@@ -21,7 +21,7 @@ import {
   CustomTerminal, CustomTerminalDraft, TerminalList, RepositorySettings, FoundRepositories, AddedRepositories,
   MergeHow, MergePreview, ConflictView, BlockChoice, ConflictSide, PlannedCommit, PlanStep, OperationResult,
   HistoryPage, HistoryQuery, HistoryRow, ReflogEntry, RefComparison, BlameEvent,
-  AccountsView, BranchAccess, DeviceStart, ForgeAccount, ForgeInfo, ForgeIssue, ForgeRepo, ForgeUser, GitProfile, NewForgeRepo, ProfileDraft, SigningKeyAdded,
+  AccountsView, BranchAccess, DeviceStart, ForgeAccount, ForgeInfo, ForgeIssue, ForgeRepo, ForgeUser, NewForgeRepo, SigningKeyAdded, SigningRule, SigningRuleDraft,
   ChangesInfo, ChangeFilter, ChangeRequest, ChangeRequestDetail, ReviewThread, Check, Rerun, ChangeDraft, ChangeEdit, MergeRequest, MergeMethod,
   ForgeLabel, ForgeComment, CommentKind, ReviewDraft, SavedReview, NotificationReason, ForgeNotification,} from "@core/types";
 
@@ -311,14 +311,13 @@ type Commands = {
   "git_prepare_change_request": Command<{ checkout: string, number: number, operation: string, events: Channel<RemoteEvent> }, string>,
   "git_lines_at": Command<{ checkout: string, commit: string, path: string, from: number, to: number }, string[]>,
   "git_apply_suggestion": Command<{ checkout: string, path: string, from: number, to: number, expected: string[], lines: string[] }>,
-  "forge_save_profile": Command<{ draft: ProfileDraft }, GitProfile>,
-  "forge_delete_profile": Command<{ id: string }>,
+  "forge_set_account_signing_key": Command<{ accountId: string, key: string | null }>,
+  "forge_save_signing_key": Command<{ draft: SigningRuleDraft }, SigningRule>,
+  "forge_delete_signing_key": Command<{ id: string }>,
   // Null goes back to the first account for its host.
   "git_set_repository_account": Command<{ id: string, account: string | null }>,
-  // Null goes back to a profile for its group or host.
-  "git_set_repository_profile": Command<{ id: string, profile: string | null }>,
   "git_set_repository_connect_through": Command<{ id: string, through: ConnectThrough | null }>,
-  // For profiles and repositories that came from another computer.
+  // For accounts, signing keys and repositories that came from another computer.
   "git_apply_authors": Command,
   // `inside` opens one of its worktrees or a submodule in its folder.
   "git_open": Command<{ repository: string, inside: string | null, events: Channel<GitEvent> }, OpenedCheckout>,
