@@ -441,6 +441,7 @@ pub fn run() {
             git::commands::git_turn_on_speedups,
             git::commands::git_decline_speedups,
             git::commands::git_set_open_folders,
+            git::commands::git_folders_with_changes,
             git::commands::git_folder_counts,
             git::commands::git_refresh,
             git::commands::git_status_rows,

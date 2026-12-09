@@ -430,6 +430,13 @@ pub async fn git_set_open_folders(local: State<'_, Arc<GitLocalStore>>, reposito
     })
 }
 
+/// The folders that still hold a changed file.
+#[tauri::command]
+pub async fn git_folders_with_changes(manager: State<'_, Arc<GitManager>>, checkout: String, folders: Vec<String>) -> AppResult<Vec<String>> {
+    let snapshot = manager.get(&checkout)?.checkout().snapshot();
+    Ok(folders.into_iter().filter(|folder| snapshot.rows(Section::All, 0, usize::MAX).any(|entry| entry.path.starts_with(folder.as_bytes()))).collect())
+}
+
 /// A folder that's one of the repository's worktrees, or a repository inside its folder like a submodule.
 pub async fn belongs_to(manager: &GitManager, root: &Path, inside: &Path) -> AppResult<PathBuf> {
     let refused = || AppError::general(format!("{} isn't part of this repository", inside.display()));

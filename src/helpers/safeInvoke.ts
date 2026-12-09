@@ -327,6 +327,7 @@ type Commands = {
   "git_turn_on_speedups": Command<{ checkout: string }>,
   "git_decline_speedups": Command<{ repository: string }>,
   "git_set_open_folders": Command<{ repository: string, inside: string | null, folders: string[] }>,
+  "git_folders_with_changes": Command<{ checkout: string, folders: string[] }, string[]>,
   "git_refresh": Command<{ checkout: string }>,
   "git_status_paths": Command<{ checkout: string, filter: string | null, order: ChangesOrder | null }, { path: string, change: string }[]>,
   "git_status_rows": Command<{ checkout: string, section: GitSection, from: number, count: number, filter: string | null, order: ChangesOrder | null, tree: string[] | null }, StatusPage>,

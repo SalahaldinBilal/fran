@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A folder in the changes tree closes once nothing in it is changed, so new changes there don't open it again.
 - Creating a tag with a name that's already taken shows the message in red, as an error.
 
 ## [0.5.2] - 2026-12-08

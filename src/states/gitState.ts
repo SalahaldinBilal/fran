@@ -798,6 +798,7 @@ function useGitStateInner() {
         if (!state.status || status.version >= state.status.version) putStatus(state, status);
       });
       void prunePicks(tabId);
+      if (status.fresh) void pruneOpenFolders(tabId, checkout);
       if (status.branch.stashes !== stashesBefore) void loadStashes(tabId);
       if (branchKey(status) !== before || status.branch.ahead !== aheadBefore) void loadUnpushed(tabId);
       if (branchKey(status) !== before) {
@@ -2713,10 +2714,27 @@ function useGitStateInner() {
       const focus = focusInside ? folderKey(path) : state.focus;
       putPicks(state, kept.length > 0 ? kept : [folderKey(path)], focus, focus);
     });
+    saveOpenFolders(tabId);
+  }
+
+  function saveOpenFolders(tabId: string) {
     const current = tab(tabId);
     if (!current?.repositoryId) return;
     const folders = [...current.opened];
     void safeInvoke("git_set_open_folders", { repository: current.repositoryId, inside: current.inside, folders }).catch(pushError);
+  }
+
+  // A folder left without changes closes, so changes that come to it later start closed.
+  async function pruneOpenFolders(tabId: string, checkout: string) {
+    const folders = [...(tab(tabId)?.opened ?? [])];
+    if (folders.length === 0) return;
+    const kept = await safeInvoke("git_folders_with_changes", { checkout, folders }).catch(() => null);
+    const now = tab(tabId);
+    if (!kept || kept.length === folders.length || now?.checkout !== checkout || now.opened.join("\n") !== folders.join("\n")) return;
+    setTab(tabId, state => {
+      state.opened.splice(0, state.opened.length, ...kept);
+    });
+    saveOpenFolders(tabId);
   }
 
   // Several picked rows or a folder would be hidden by the filter, so only a lone file stays picked.
