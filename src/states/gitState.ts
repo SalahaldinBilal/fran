@@ -2947,7 +2947,7 @@ function useGitStateInner() {
       });
       if (!made) return;
     }
-    const message = draftMessage(current) || current.status.branch.operation?.message || "";
+    const message = draftMessage(current);
     const done = await run(tabId, { kind: "commit", label: current.amend ? "Amending" : "Committing" }, checkout => safeInvoke("git_commit", {
       checkout,
       options: { message, amend: current.amend, signOff: false, skipHooks: false },
@@ -2977,8 +2977,21 @@ function useGitStateInner() {
     return answer?.choice === "confirm";
   }
 
+  // What the commit is called when the summary is left empty: an operation's message, or one file's change. An amend
+  // keeps the last commit's message instead.
+  function suggestedSummary(status: StatusSummary | null, amend: boolean): string | null {
+    if (status?.branch.operation?.message) return status.branch.operation.message;
+    const lone = status?.lone;
+    if (amend || !lone || lone.change === "!") return null;
+    const name = (path: string) => path.replace(/\/$/, "").split("/").pop()!;
+    if (lone.change === "R" && lone.original) return `Renamed ${name(lone.original)} to ${name(lone.path)}`;
+    const verb = { A: "Added", M: "Changed", D: "Deleted", R: "Changed" }[lone.change];
+    return `${verb} ${name(lone.path)}`;
+  }
+
   function draftMessage(state: GitTab): string {
-    return state.description.trim() ? `${state.summary.trim()}\n\n${state.description.trim()}` : state.summary.trim();
+    const summary = state.summary.trim() || suggestedSummary(state.status, state.amend) || "";
+    return state.description.trim() ? `${summary}\n\n${state.description.trim()}` : summary;
   }
 
   // Takes back the last change Fran made here, named by `status.undo`, or with `redo` does the last one taken back
@@ -3554,6 +3567,7 @@ function useGitStateInner() {
     stopOperation,
     ignore,
     commit,
+    suggestedSummary,
     undo,
     setAmend,
     loadBranches,

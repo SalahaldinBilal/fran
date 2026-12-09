@@ -189,6 +189,8 @@ export type StatusSummary = {
   all: number,
   // Rows that go into the next commit, wholly or in part.
   included: number,
+  // The row, when only one goes in.
+  lone: { path: string, original: string | null, change: "A" | "M" | "D" | "R" | "!" } | null,
   // Rows with only some of their lines in.
   partly: number,
   folded: boolean,

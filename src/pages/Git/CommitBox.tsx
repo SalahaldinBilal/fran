@@ -19,8 +19,9 @@ function CommitBox(props: { tabId: string }) {
   const included = createMemo(() => status()?.included ?? 0);
   const all = createMemo(() => status()?.all ?? 0);
   const amend = createMemo(() => tab()?.amend ?? false);
-  const suggested = createMemo(() => status()?.branch.operation?.message ?? null);
-  const placeholder = createMemo(() => suggested()?.split("\n")[0] ?? "Summary");  const merging = createMemo(() => {
+  const suggested = createMemo(() => git.suggestedSummary(status(), tab()?.amend ?? false));
+  const placeholder = createMemo(() => suggested()?.split("\n")[0] ?? "Summary");
+  const merging = createMemo(() => {
     const kind = status()?.branch.operation?.kind;
     return kind === "merge" || kind === "squash";
   });

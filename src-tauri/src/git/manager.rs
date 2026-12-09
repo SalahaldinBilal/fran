@@ -10,7 +10,7 @@ use git_engine::helper::Signing;
 use git_engine::operation::Operation;
 use git_engine::history::{CommitFiles, CommitMatches, RENAME_LIMIT, Renames, matching_commits};
 use git_engine::log::{HistoryQuery, HistoryReading, HistoryRow};
-use git_engine::selection::Selection;
+use git_engine::selection::{Included, Selection};
 use git_engine::status::{Section, Snapshot};
 use git_engine::undo::Step;
 use git_engine::{Checkout, Git, Host};
@@ -20,7 +20,7 @@ use tauri::ipc::Channel;
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
 use super::SharedHelper;
-use super::commands::{ChangesOrder, ordered};
+use super::commands::{ChangesOrder, change_of, ordered};
 use super::ssh_host::{NoPrompts, SshHosts};
 use super::transport::{Prompts, Transport};
 use super::tree::TreeCache;
@@ -45,6 +45,14 @@ pub struct BranchState {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LoneChange {
+    pub path: String,
+    pub original: Option<String>,
+    pub change: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StatusSummary {
     /// Goes up with every new list, so rows asked for an older one can be told apart.
     pub version: u64,
@@ -54,6 +62,8 @@ pub struct StatusSummary {
     pub all: usize,
     /// Rows that go into the next commit, wholly or in part.
     pub included: usize,
+    /// The row, when only one goes in.
+    pub lone: Option<LoneChange>,
     /// Rows with only some of their lines in.
     pub partly: usize,
     pub folded: bool,
@@ -341,7 +351,21 @@ impl Drop for OpenRepo {
 
 fn summary(version: u64, snapshot: &Snapshot, fresh: bool, selection: &Mutex<Selection>, journal: &Mutex<Journal>, status_millis: u64) -> StatusSummary {
     let branch = &snapshot.branch;
-    let (included, partly) = selection.lock().map(|selection| selection.counts(snapshot)).unwrap_or_default();
+    let (included, partly, lone) = selection
+        .lock()
+        .map(|selection| {
+            let (included, partly) = selection.counts(snapshot);
+            let lone = (included == 1)
+                .then(|| snapshot.rows(Section::All, 0, usize::MAX).find(|entry| selection.included(entry.path) != Included::None))
+                .flatten()
+                .map(|entry| LoneChange {
+                    path: String::from_utf8_lossy(entry.path).into_owned(),
+                    original: entry.original.map(|path| String::from_utf8_lossy(path).into_owned()),
+                    change: change_of(&entry),
+                });
+            (included, partly, lone)
+        })
+        .unwrap_or_default();
     let (undo, redo) = journal.lock().map(|journal| (journal.label(false), journal.label(true))).unwrap_or_default();
     StatusSummary {
         version,
@@ -357,6 +381,7 @@ fn summary(version: u64, snapshot: &Snapshot, fresh: bool, selection: &Mutex<Sel
         conflicts: snapshot.section_len(Section::Conflicts),
         all: snapshot.section_len(Section::All),
         included,
+        lone,
         partly,
         folded: snapshot.folded,
         fresh,
