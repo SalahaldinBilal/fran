@@ -344,7 +344,7 @@ type Commands = {
   // Every file, or the ones the filter shows.
   "git_set_all_included": Command<{ checkout: string, included: boolean, filter: string | null }, StatusSummary>,  "git_set_lines": Command<{ checkout: string, diff: number, lines: PickedLines, included: boolean }, { off: PickedLines, status: StatusSummary }>,
   "git_apply_lines": Command<{ checkout: string, diff: number, lines: PickedLines, action: LinesAction, withoutCopy: boolean }>,
-  "git_discard": Command<{ checkout: string, paths: string[], stagedToo: boolean, withoutCopy: boolean }>,
+  "git_discard": Command<{ checkout: string, paths: string[], stagedToo: boolean, withoutCopy: boolean }, { toUpdate: string[], withWork: string[] }>,
   "git_discarded_list": Command<{ checkout: string }, KeptWork[]>,
   "git_restore_discarded": Command<{ checkout: string, name: string, withoutCopy: boolean }>,
   // Returns the new commit's id.

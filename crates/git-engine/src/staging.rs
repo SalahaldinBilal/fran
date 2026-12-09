@@ -124,8 +124,10 @@ impl Checkout {
         let paths = if staged_too { with_originals(&snapshot, paths) } else { paths };
         let untracked: Vec<Vec<u8>> = paths.iter().filter(|path| snapshot.find(path).is_some_and(|entry| entry.kind == Kind::Untracked)).cloned().collect();
         let tracked: Vec<Vec<u8>> = paths.iter().filter(|path| !untracked.contains(path)).cloned().collect();
+        // A submodule's folder is its own repository, which discarding here never changes, so it isn't copied.
+        let copied: Vec<Vec<u8>> = paths.iter().filter(|path| !snapshot.find(path).is_some_and(|entry| entry.submodule.is)).cloned().collect();
         let kept = match &keep {
-            Some(keep) => Some(keep.keep(self.root(), paths.clone()).await?),
+            Some(keep) => Some(keep.keep(self.root(), copied).await?),
             None => None,
         };
         self.write(move |checkout| async move {

@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Discarding a submodule's change did nothing. It now checks out the commit the repository records for it. Changes inside a submodule stay, with a note to discard them in the submodule.
 - A folder in the changes tree closes once nothing in it is changed, so new changes there don't open it again.
 - Creating a tag with a name that's already taken shows the message in red, as an error.
 

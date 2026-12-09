@@ -2817,9 +2817,9 @@ function useGitStateInner() {
     });
     if (!confirmed) return;
     const stagedToo = true;
-    await run(tabId, { kind: "files", section: "all", label: "Discarding" }, async checkout => {
+    const left = await run(tabId, { kind: "files", section: "all", label: "Discarding" }, async checkout => {
       try {
-        await safeInvoke("git_discard", { checkout, paths, stagedToo, withoutCopy: false });
+        return await safeInvoke("git_discard", { checkout, paths, stagedToo, withoutCopy: false });
       } catch (error) {
         if (!isTooLarge(error)) throw error;
         const goOn = await usePromptState.confirm({
@@ -2828,9 +2828,18 @@ function useGitStateInner() {
           confirmLabel: "Discard",
           danger: true,
         });
-        if (goOn) await safeInvoke("git_discard", { checkout, paths, stagedToo, withoutCopy: true });
+        return goOn ? await safeInvoke("git_discard", { checkout, paths, stagedToo, withoutCopy: true }) : undefined;
       }
     });
+    if (!left) return;
+    if (left.toUpdate.length > 0) await updateSubmodules(tabId, left.toUpdate);
+    if (left.withWork.length > 0) {
+      const [first] = left.withWork;
+      const named = left.withWork.length === 1 ? first : plural(left.withWork.length, "submodule");
+      const open = left.withWork.length === 1 ? { label: `Open ${first}`, run: () => void openSubmodule(tabId, first) } : undefined;
+      const has = left.withWork.length === 1 ? "has" : "have";
+      pushToast(`${named} still ${has} changes inside. Discard them in the submodule itself.`, "info", 8000, open);
+    }
   }
 
   // The dialog that lists discarded work, and for which tab.
