@@ -273,10 +273,18 @@ export type FolderRow = {
   name: string,
   depth: number,
   files: number,
+  // Files with a conflict among them.
+  conflicts: number,
   included: Included,
   full: boolean,
   open: boolean,
 };
+
+// How the one list is shown.
+export type ListShown = { filter: string | null, order: ChangesOrder | null, conflictsOnly: boolean };
+
+// `folders` are the ones it's in, and `index` its row once they're open.
+export type NextConflict = { path: string, folders: string[], index: number };
 
 export type ListRow = (StatusRow & { row: "file" }) | (FolderRow & { row: "folder" });
 

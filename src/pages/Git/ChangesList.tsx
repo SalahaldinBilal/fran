@@ -13,8 +13,10 @@ import CheckBox from "./CheckBox";
 import { VirtualScroll } from "@core/helpers/virtualScroll";
 import { ChangesOrder, Included, LineCounts, ListRow, StatusPage, StatusRow } from "@core/types";
 import VirtualList from "@core/components/VirtualList/VirtualList";
+import Button from "@core/components/Button/Button";
 import Input from "@core/components/Input/Input";
 import Spinner from "@core/components/Spinner/Spinner";
+import Switch from "@core/components/Switch/Switch";
 import Highlight from "@core/components/Highlight/Highlight";
 import { childCutsOff, fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
 
@@ -32,11 +34,13 @@ type Cache = {
   total: number | null,
   // Files among them.
   files: number | null,
+  // The `cacheKey` of the last page put in.
+  key: string | null,
   counts: Record<string, LineCounts | null>,
 };
 
 function emptyCache(): Cache {
-  return { rows: {}, total: null, files: null, counts: {} };
+  return { rows: {}, total: null, files: null, key: null, counts: {} };
 }
 
 const ORDERS: { value: ChangesOrder, label: string }[] = [
@@ -80,11 +84,14 @@ function ChangesList(props: { tabId: string }) {
   const tab = createMemo(() => git.tab(props.tabId));
   const status = createMemo(() => tab()?.status ?? null);
   const filter = createMemo(() => tab()?.filter ?? "");
+  const conflicts = createMemo(() => status()?.conflicts ?? 0);
+  const conflictsOnly = createMemo(() => tab()?.conflictsOnly ?? false);
+  const narrowed = createMemo(() => conflictsOnly() || filter() !== "");
   const order = createMemo(() => git.changesOrder());
   const inTree = createMemo(() => git.changesView() === "tree");
   const opened = createMemo(() => tab()?.opened ?? []);
   const orderLabel = createMemo(() => ORDERS.find(option => option.value === order())?.label ?? "Path");
-  const cacheKey = createMemo(() => `${status()?.version ?? 0}|${filter()}|${order()}|${tab()?.edits ?? 0}|${tab()?.picks ?? 0}|${inTree() ? opened().join("\n") : "-"}`);
+  const cacheKey = createMemo(() => `${status()?.version ?? 0}|${filter()}|${conflictsOnly()}|${order()}|${tab()?.edits ?? 0}|${tab()?.picks ?? 0}|${inTree() ? opened().join("\n") : "-"}`);
   const [cache, writeCache] = createStore<Cache>(emptyCache());
   const [scroll, setScroll] = createSignal<VirtualScroll | null>(null, { ownedWrite: true });
   // Pages asked for under `askedKey`. Rows from before stay on screen until theirs arrive, so the list never blanks.
@@ -95,8 +102,8 @@ function ChangesList(props: { tabId: string }) {
   const loaded = new Set<number>();
   let loadedKey = "";
 
-  // The flat list without a filter is as long as the list, so it's known before the first page.
-  const exact = createMemo(() => !filter() && !inTree());
+  // The whole flat list is as long as the list, so it's known before the first page.
+  const exact = createMemo(() => !narrowed() && !inTree());
   const total = createMemo(() => (exact() ? status()?.all ?? 0 : cache.total ?? status()?.all ?? 0));
   const shownFiles = createMemo(() => (exact() ? status()?.all ?? 0 : cache.files ?? 0));
   const allState = createMemo<Included>(() => {
@@ -106,7 +113,7 @@ function ChangesList(props: { tabId: string }) {
   });
   const allLabel = createMemo(() => {
     const putIn = allState() !== "all";
-    if (filter()) return putIn ? "Put the files shown in" : "Leave the files shown out";
+    if (narrowed()) return putIn ? "Put the files shown in" : "Leave the files shown out";
     return putIn ? "Put every file in" : "Leave every file out";
   });
   const working = createMemo(() => {
@@ -116,7 +123,7 @@ function ChangesList(props: { tabId: string }) {
   const heading = createMemo(() => {
     const current = status();
     if (!current) return "";
-    if (filter()) return `${plural(shownFiles(), "file")} shown of ${current.all}`;
+    if (narrowed()) return `${plural(shownFiles(), "file")} shown of ${current.all}`;
     if (current.included === current.all) return plural(current.all, "changed file");
     return `${current.included} of ${plural(current.all, "changed file")}`;
   });
@@ -162,16 +169,17 @@ function ChangesList(props: { tabId: string }) {
   );
 
   function rowsAsk(from: number, count: number) {
-    const checkout = untrack(() => tab()?.checkout);
-    if (!checkout) return null;
-    return safeInvoke("git_status_rows", {
-      checkout,
-      section: "all",
-      from,
-      count,
-      filter: untrack(filter) || null,
-      order: untrack(order),
-      tree: untrack(() => (inTree() ? [...opened()] : null)),
+    return untrack(() => {
+      const current = tab();
+      if (!current?.checkout) return null;
+      return safeInvoke("git_status_rows", {
+        checkout: current.checkout,
+        section: "all",
+        from,
+        count,
+        ...git.listShown(current),
+        tree: inTree() ? [...opened()] : null,
+      });
     });
   }
 
@@ -202,6 +210,7 @@ function ChangesList(props: { tabId: string }) {
     writeCache(state => {
       state.total = page.total;
       state.files = page.files;
+      state.key = key;
       page.rows.forEach((row, offset) => {
         const kept = state.rows[from + offset];
         if (kept && kept.row === row.row) Object.assign(kept, row);
@@ -281,6 +290,21 @@ function ChangesList(props: { tabId: string }) {
   function reveal(index: number) {
     scroll()?.revealSpan(index * ROW_HEIGHT, ROW_HEIGHT);
   }
+
+  // A conflict picked from outside the list. Its row is only there once the list with its folders open came, and the
+  // list only has a height while its view shows.
+  createEffect(
+    () => {
+      const wanted = tab()?.reveal ?? null;
+      const ready = cache.key === cacheKey() && (scroll()?.size().height ?? 0) > 0;
+      return ready ? wanted : null;
+    },
+    wanted => {
+      if (wanted === null) return;
+      reveal(wanted);
+      git.revealed(props.tabId);
+    },
+  );
 
   function pickOne(index: number) {
     const row = cache.rows[index];
@@ -595,6 +619,9 @@ function ChangesList(props: { tabId: string }) {
         <span ref={fullTextTooltip(() => row().path)} class={styles.Path}>
           <Highlight text={row().name} matched={row().path} offset={nameAt()} query={filter()} />
         </span>
+        <Show when={row().conflicts > 0}>
+          <span class={styles.FolderConflicts} ref={tooltip(() => `${plural(row().conflicts, "conflict")} inside`)}>!{row().conflicts}</span>
+        </Show>
         <Show when={counts()}>{lines => <Lines lines={lines()} />}</Show>
         <span class={styles.FolderCount} ref={tooltip(() => plural(row().files, "changed file"))}>{row().files}</span>
       </div>
@@ -618,6 +645,7 @@ function ChangesList(props: { tabId: string }) {
     );
   }
 
+  const conflictsText = createMemo(() => `${plural(conflicts(), "file")} with conflicts`);
   const viewLabel = createMemo(() => (inTree() ? "Show as a list" : "Show in folders"));
   const listClass = createMemo(() => (inTree() ? `${styles.List} ${styles.Tree}` : styles.List));
 
@@ -626,7 +654,7 @@ function ChangesList(props: { tabId: string }) {
       <div class={styles.Filter}>
         <Input
           value={filter()}
-          onValue={value => git.setFilter(props.tabId, value)}
+          onValue={value => git.narrowList(props.tabId, { filter: value })}
           placeholder="Filter files"
           clearable
           bare
@@ -652,6 +680,13 @@ function ChangesList(props: { tabId: string }) {
           }
         />
       </div>
+      <Show when={conflicts() > 0}>
+        <div class={styles.ConflictsBar}>
+          <span ref={fullTextTooltip(conflictsText)} class={styles.ConflictsText}>{conflictsText()}</span>
+          <Switch label="Only these" checked={conflictsOnly()} onChange={on => git.narrowList(props.tabId, { conflictsOnly: on })} />
+          <Button size="sm" variant="subtle" tooltip="Go to the next conflict" onClick={() => void git.nextConflict(props.tabId)}>Next</Button>
+        </div>
+      </Show>
       <Show when={(status()?.all ?? 0) > 0}>
         <div class={styles.AllRow}>
           <CheckBox state={allState()} label={allLabel()} onToggle={toggleAll} />

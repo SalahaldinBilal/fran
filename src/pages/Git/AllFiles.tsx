@@ -27,17 +27,17 @@ function AllFiles(props: { tabId: string, of?: FilesOf, only?: string[], mode: D
   const [offs, setOffs] = createSignal<ReadonlyMap<string, { diff: number, off: PickedLines }>>(new Map(), { ownedWrite: true });
   let request = 0;
 
-  // A new list, filter or order reads the paths again.
+  // A new list or another way of showing it reads the paths again.
   const wantedList = createMemo(() => {
     const current = tab();
     if (props.of || !current?.checkout) return null;
-    return { checkout: current.checkout, version: current.status?.version ?? 0, filter: current.filter, order: git.changesOrder() };
+    return { checkout: current.checkout, version: current.status?.version ?? 0, shown: git.listShown(current) };
   });
 
   createEffect(wantedList, wanted => {
     if (!wanted) return;
     const ask = ++request;
-    void safeInvoke("git_status_paths", { checkout: wanted.checkout, filter: wanted.filter || null, order: wanted.order })
+    void safeInvoke("git_status_paths", { checkout: wanted.checkout, ...wanted.shown })
       .then(found => {
         if (ask === request) setChanged(found);
       })

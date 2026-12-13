@@ -23,11 +23,11 @@ function PickedPane(props: { tabId: string }) {
   const [chosen, setChosen] = createSignal<string | null>(null, { ownedWrite: true });
   let request = 0;
 
-  // The picked rows, a new list, the filter or the order read the files again.
+  // The picked rows, a new list or another way of showing it read the files again.
   const wanted = createMemo(() => {
     const current = tab();
     if (!current?.checkout) return null;
-    return [current.checkout, Object.keys(current.picked).join("\n"), current.status?.version ?? 0, current.picks, current.filter, git.changesOrder()].join("|");
+    return [current.checkout, Object.keys(current.picked).join("\n"), current.status?.version ?? 0, current.picks, ...Object.values(git.listShown(current))].join("|");
   });
 
   createEffect(wanted, key => {
@@ -38,7 +38,7 @@ function PickedPane(props: { tabId: string }) {
       const checkout = current?.checkout;
       const rows = await git.pickedRows(props.tabId);
       if (!checkout || !rows) return null;
-      const all = await safeInvoke("git_status_paths", { checkout, filter: current.filter || null, order: git.changesOrder() });
+      const all = await safeInvoke("git_status_paths", { checkout, ...git.listShown(current) });
       const picked = new Set(rows.paths);
       return all.filter(file => picked.has(file.path));
     })

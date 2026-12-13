@@ -13,7 +13,7 @@ import { createClosedSections } from "@core/helpers/git/repositorySections";
 import { copyText } from "@core/helpers/clipboard";
 import { terminalToText } from "@core/helpers/terminalText";
 import { IS_WINDOWS, skipsConfirm } from "@core/helpers/platform";
-import { BranchInfo, ChangesOrder, ChangesView, SignatureCheck, CustomEditorDraft,CustomTerminalDraft, EditorList, FoundRepositories, TerminalList, PickedRows, CommitFileList, CommitFileRow, CommitSummary, GitEvent, HistoryQuery, HistoryRow, LineRange, ReflogEntry, RefComparison, GitOperation, GitSection, JoinHow, NewForgeRepo, OperationResult, PlanStep, BlockChoice, ConflictSide, ConflictView, KeptWork, RemoteProgress, RemotesInfo, NewTag, Repository, RepositoryChild, Speedups, WorktreeStart, StashInfo, StashRequest, StatusSummary, TagInfo } from "@core/types";
+import { BranchInfo, ChangesOrder, ChangesView, ListShown, SignatureCheck, CustomEditorDraft,CustomTerminalDraft, EditorList, FoundRepositories, TerminalList, PickedRows, CommitFileList, CommitFileRow, CommitSummary, GitEvent, HistoryQuery, HistoryRow, LineRange, ReflogEntry, RefComparison, GitOperation, GitSection, JoinHow, NewForgeRepo, OperationResult, PlanStep, BlockChoice, ConflictSide, ConflictView, KeptWork, RemoteProgress, RemotesInfo, NewTag, Repository, RepositoryChild, Speedups, WorktreeStart, StashInfo, StashRequest, StatusSummary, TagInfo } from "@core/types";
 import useWorkspaceState, { registerTabCloser } from "./workspaceState";
 import usePromptState, { TextCheck } from "./promptState";
 import useSettingsState, { HistoryOrder } from "./settingsState";
@@ -90,6 +90,10 @@ export type GitTab = {
   // Folders open in the tree, ending with "/". Every other folder is closed.
   opened: string[],
   filter: string,
+  // The list leaves out files without a conflict. Turns off with the last conflict.
+  conflictsOnly: boolean,
+  // A row the list scrolls to once it shows it.
+  reveal: number | null,
   summary: string,
   description: string,
   amend: boolean,
@@ -269,6 +273,8 @@ function emptyTab(id: string, repositoryId: string | null): GitTab {
     anchor: null,
     opened: [],
     filter: "",
+    conflictsOnly: false,
+    reveal: null,
     summary: "",
     description: "",
     amend: false,
@@ -391,6 +397,7 @@ function putRemotes(state: GitTab, remotes: RemotesInfo) {
 
 // Only the fields that moved change, so what reads the others doesn't run again.
 function putStatus(state: GitTab, status: StatusSummary) {
+  if (status.conflicts === 0) state.conflictsOnly = false;
   if (!state.status) {
     state.status = status;
     return;
@@ -2729,6 +2736,10 @@ function useGitStateInner() {
     pick(tabId, current.picked[key] ? keys.filter(picked => picked !== key) : [...keys, key], key);
   }
 
+  function listShown(current: GitTab): ListShown {
+    return { filter: current.filter || null, order: changesOrder(), conflictsOnly: current.conflictsOnly };
+  }
+
   // The files the picked rows stand for, a folder for every file under it the list shows. `keys` are other rows.
   async function pickedRows(tabId: string, keys?: string[]): Promise<PickedRows | null> {
     const current = tab(tabId);
@@ -2736,7 +2747,7 @@ function useGitStateInner() {
     if (!checkout) return null;
     const { files, folders } = splitKeys(keys ?? Object.keys(current.picked));
     try {
-      return await safeInvoke("git_picked_rows", { checkout, files, folders, filter: current.filter || null, order: changesOrder() });
+      return await safeInvoke("git_picked_rows", { checkout, files, folders, ...listShown(current) });
     } catch (error) {
       pushError(error);
       return null;
@@ -2752,7 +2763,7 @@ function useGitStateInner() {
     if (keys.length < 2 && !keys.some(key => key.startsWith("d:"))) return;
     const before = keys.join("\n");
     const { files, folders } = splitKeys(keys);
-    const found = await safeInvoke("git_picked_rows", { checkout, files, folders, filter: current.filter || null, order: changesOrder() }).catch(() => null);
+    const found = await safeInvoke("git_picked_rows", { checkout, files, folders, ...listShown(current) }).catch(() => null);
     const now = tab(tabId);
     if (!found || now?.checkout !== checkout || Object.keys(now.picked).join("\n") !== before) return;
     const kept = [...found.files.map(fileKey), ...found.folders.map(folderKey)];
@@ -2802,11 +2813,46 @@ function useGitStateInner() {
     saveOpenFolders(tabId);
   }
 
-  // Several picked rows or a folder would be hidden by the filter, so only a lone file stays picked.
-  function setFilter(tabId: string, filter: string) {
+  // Several picked rows or a folder would be hidden by this, so only a lone file stays picked.
+  function narrowList(tabId: string, patch: Partial<Pick<GitTab, "filter" | "conflictsOnly">>) {
     setTab(tabId, state => {
-      state.filter = filter;
+      Object.assign(state, patch);
       if (state.pickedCount > 1 || state.selected === null) putPicks(state, [], null, null);
+    });
+  }
+
+  // Shows the first conflict after the selected file, in the changes list. A filter that hides every conflict is
+  // cleared.
+  async function nextConflict(tabId: string) {
+    const current = tab(tabId);
+    const checkout = current?.checkout;
+    if (!checkout) return;
+    setView(tabId, "changes");
+    const asked = { checkout, after: current.selected?.path ?? null, tree: changesView() === "tree" ? [...current.opened] : null, ...listShown(current) };
+    try {
+      let next = await safeInvoke("git_next_conflict", asked);
+      if (!next && asked.filter) {
+        next = await safeInvoke("git_next_conflict", { ...asked, filter: null });
+        if (next) narrowList(tabId, { filter: "" });
+      }
+      const now = tab(tabId);
+      if (!next || now?.checkout !== checkout) return;
+      const { path, folders, index } = next;
+      const closed = folders.filter(folder => !now.opened.includes(folder));
+      setTab(tabId, state => {
+        state.opened.push(...closed);
+        putPicks(state, [fileKey(path)], fileKey(path), fileKey(path));
+        state.reveal = index;
+      });
+      if (closed.length > 0) saveOpenFolders(tabId);
+    } catch (error) {
+      pushError(error);
+    }
+  }
+
+  function revealed(tabId: string) {
+    setTab(tabId, state => {
+      state.reveal = null;
     });
   }
 
@@ -2846,12 +2892,13 @@ function useGitStateInner() {
     }
   }
 
-  // Every file, or with a filter the ones it shows.
+  // Every file, or the ones a narrowed list shows.
   async function setAllIncluded(tabId: string, included: boolean) {
-    const checkout = tab(tabId)?.checkout;
+    const current = tab(tabId);
+    const checkout = current?.checkout;
     if (!checkout) return;
     try {
-      applyCounts(tabId, checkout, await safeInvoke("git_set_all_included", { checkout, included, filter: tab(tabId)?.filter || null }), true);
+      applyCounts(tabId, checkout, await safeInvoke("git_set_all_included", { checkout, included, filter: current.filter || null, conflictsOnly: current.conflictsOnly }), true);
     } catch (error) {
       pushError(error);
     }
@@ -3594,7 +3641,10 @@ function useGitStateInner() {
     togglePick,
     pickedRows,
     toggleFolder,
-    setFilter,
+    listShown,
+    narrowList,
+    nextConflict,
+    revealed,
     setDraft,
     stage,
     unstage,

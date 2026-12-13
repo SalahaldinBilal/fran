@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - "Choose a branch to merge into" in the branch list opens a dialog where you pick a branch or tag and see how many commits it brings, which files will conflict and the diff of every file it changed. It can also squash, or rebase your branch onto the picked one. The branch menus' merge, squash and rebase open it too.
+- Conflicts are easy to find in the changes list. A bar says how many files have one, with a Next button that goes to each of them and a switch that shows only those files. Folders say how many conflicts are inside, conflicted files are at the top of the list, and "3 files to resolve" in the merge bar can be clicked too.
 
 ### Changed
 

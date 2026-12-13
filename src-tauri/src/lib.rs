@@ -440,6 +440,7 @@ pub fn run() {
             git::commands::git_close,
             git::commands::git_speedups,
             git::commands::git_status_paths,
+            git::commands::git_next_conflict,
             git::commands::git_turn_on_speedups,
             git::commands::git_decline_speedups,
             git::commands::git_set_open_folders,

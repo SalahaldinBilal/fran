@@ -1127,7 +1127,8 @@
   }
 }
 
-.CommitMessageToggle {
+.CommitMessageToggle,
+.OperationConflicts {
   padding: 0;
   border: none;
   background: none;
@@ -1332,6 +1333,43 @@
   background-color: var(--bg);
 }
 
+// How many files have a conflict, over the row that checks every file.
+.ConflictsBar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  border-top: 1px solid var(--border);
+  background-color: color-mix(in srgb, var(--danger) 9%, var(--bg));
+  animation: conflicts-bar var(--duration) var(--ease);
+
+  label {
+    gap: 6px;
+    color: var(--text-muted);
+    font-size: var(--font-sm);
+  }
+}
+
+@keyframes conflicts-bar {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+.ConflictsText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--danger);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .AllText {
   flex: 1;
   min-width: 0;
@@ -1434,6 +1472,16 @@
   font-size: var(--font-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.FolderConflicts {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  font-weight: 700;
 }
 
 .PickedNote {
@@ -1757,4 +1805,8 @@
   color: var(--text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.OperationConflicts {
+  font-size: inherit;
 }

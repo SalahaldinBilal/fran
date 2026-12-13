@@ -6,7 +6,7 @@ import { GitOperation } from "@core/types";
 import { plural } from "@core/helpers";
 import Button from "@core/components/Button/Button";
 import Spinner from "@core/components/Spinner/Spinner";
-import { fullTextTooltip } from "@core/components/Tooltip/Tooltip";
+import { fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
 
 function headline(going: GitOperation): string {
   const step = going.total > 0 ? `, ${Math.max(going.done, 1)} of ${going.total}` : "";
@@ -20,12 +20,10 @@ function headline(going: GitOperation): string {
   }
 }
 
+// With conflicts it follows how many files are left to resolve.
 function nextStep(going: GitOperation, conflicts: number): string {
   if (going.kind === "patches") return "Finish it there, or abort it here.";
-  if (conflicts > 0) {
-    const files = plural(conflicts, "file");
-    return going.kind === "merge" || going.kind === "squash" ? `${files} to resolve, then commit.` : `${files} to resolve, then go on.`;
-  }
+  if (conflicts > 0) return going.kind === "merge" || going.kind === "squash" ? ", then commit." : ", then go on.";
   if (going.kind === "merge") return "No conflicts left. Commit to finish the merge.";
   if (going.kind === "squash") return "Commit them to finish.";
   if (going.editing) return `Stopped at ${going.theirs} so you can change it. Commit what you want, then go on.`;
@@ -62,7 +60,14 @@ function OperationBar(props: { tabId: string }) {
           </span>
           <span class={styles.OperationText}>
             <span ref={fullTextTooltip(() => headline(current()))} class={styles.OperationTitle}>{working() ?? headline(current())}</span>
-            <span class={styles.OperationNext}>{nextStep(current(), conflicts())}</span>
+            <span class={styles.OperationNext}>
+              <Show when={conflicts() > 0 && current().kind !== "patches"}>
+                <button type="button" class={styles.OperationConflicts} ref={tooltip(() => "Go to the next conflict")} onClick={() => void git.nextConflict(props.tabId)}>
+                  {plural(conflicts(), "file")} to resolve
+                </button>
+              </Show>
+              {nextStep(current(), conflicts())}
+            </span>
           </span>
           <Show when={goesOn()}>
             <Button size="sm" variant="primary" disabled={busy() || conflicts() > 0} tooltip={conflicts() > 0 ? "Resolve the conflicts first" : "Takes the checked files and goes on"} onClick={() => void git.continueOperation(props.tabId)}>

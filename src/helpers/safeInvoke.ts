@@ -16,7 +16,7 @@ import {
   DiffOptions, DiffPoint, DiffReveal, DiffRow, DiffShape, DiffSide, DiffWhitespace, GitSection, OpenedDiff, PickedLines,
   BranchInfo, CommitFileList, CommitOptions, ConnectThrough, SignatureCheck, GitEvent, LineCounts, LinesAction, OpenedCheckout, Repository, RepositoryList,
   StatusPage, PushOptions, RemoteEvent, RemotesInfo, RenameSearch, LockInfo, UntrustedFolder, StatusSummary, GitUndone,
-  ChangesOrder, CustomEditor, CustomEditorDraft, EditorList, KeptWork, PickedRows, Speedups, NewTag, TagList,
+  ListShown, NextConflict, CustomEditor, CustomEditorDraft, EditorList, KeptWork, PickedRows,Speedups, NewTag, TagList,
   CommitFileRow, StashCheck, StashInfo, StashRequest, RepositoryChild, SubmoduleChanges, WorktreeStart,
   CustomTerminal, CustomTerminalDraft, TerminalList, RepositorySettings, FoundRepositories, AddedRepositories,
   MergeHow, MergePreview, ConflictView, BlockChoice, ConflictSide, PlannedCommit, PlanStep, OperationResult,
@@ -329,9 +329,11 @@ type Commands = {
   "git_set_open_folders": Command<{ repository: string, inside: string | null, folders: string[] }>,
   "git_folders_with_changes": Command<{ checkout: string, folders: string[] }, string[]>,
   "git_refresh": Command<{ checkout: string }>,
-  "git_status_paths": Command<{ checkout: string, filter: string | null, order: ChangesOrder | null }, { path: string, change: string }[]>,
-  "git_status_rows": Command<{ checkout: string, section: GitSection, from: number, count: number, filter: string | null, order: ChangesOrder | null, tree: string[] | null }, StatusPage>,
-  "git_picked_rows": Command<{ checkout: string, files: string[], folders: string[], filter: string | null, order: ChangesOrder | null }, PickedRows>,
+  "git_status_paths": Command<ListShown & { checkout: string }, { path: string, change: string }[]>,
+  "git_status_rows": Command<ListShown & { checkout: string, section: GitSection, from: number, count: number, tree: string[] | null }, StatusPage>,
+  // The first conflict the list shows after this path, from the start again past the last one.
+  "git_next_conflict": Command<ListShown & { checkout: string, after: string | null, tree: string[] | null }, NextConflict | null>,
+  "git_picked_rows": Command<ListShown & { checkout: string, files: string[], folders: string[] }, PickedRows>,
   "git_status_counts": Command<{ checkout: string, section: GitSection, paths: string[] }, (LineCounts | null)[]>,
   "git_status_totals": Command<{ checkout: string }, LineCounts>,
   // The lines of every changed file under each folder, added up. Folders end with "/".
@@ -341,8 +343,9 @@ type Commands = {
   "git_unstage": Command<{ checkout: string, paths: string[] }>,
   // Checking files in the one list. Each returns the list's new counts.
   "git_set_included": Command<{ checkout: string, paths: string[], included: boolean }, StatusSummary>,
-  // Every file, or the ones the filter shows.
-  "git_set_all_included": Command<{ checkout: string, included: boolean, filter: string | null }, StatusSummary>,  "git_set_lines": Command<{ checkout: string, diff: number, lines: PickedLines, included: boolean }, { off: PickedLines, status: StatusSummary }>,
+  // Every file, or the ones a narrowed list shows.
+  "git_set_all_included": Command<Omit<ListShown, "order"> & { checkout: string, included: boolean }, StatusSummary>,
+  "git_set_lines": Command<{ checkout: string, diff: number, lines: PickedLines, included: boolean }, { off: PickedLines, status: StatusSummary }>,
   "git_apply_lines": Command<{ checkout: string, diff: number, lines: PickedLines, action: LinesAction, withoutCopy: boolean }>,
   "git_discard": Command<{ checkout: string, paths: string[], stagedToo: boolean, withoutCopy: boolean }, { toUpdate: string[], withWork: string[] }>,
   "git_discarded_list": Command<{ checkout: string }, KeptWork[]>,

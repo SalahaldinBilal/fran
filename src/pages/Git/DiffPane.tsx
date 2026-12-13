@@ -106,8 +106,8 @@ function DiffPane(props: DiffPaneProps) {
       setConflicted(new Set<string>());
       return;
     }
-    safeInvoke("git_status_paths", { checkout: wanted.checkout, filter: null, order: null }).then(
-      listed => setConflicted(new Set(listed.filter(row => row.change === "!").map(row => row.path))),
+    safeInvoke("git_status_paths", { checkout: wanted.checkout, filter: null, order: null, conflictsOnly: true }).then(
+      listed => setConflicted(new Set(listed.map(row => row.path))),
       () => setConflicted(new Set<string>()),
     );
   });

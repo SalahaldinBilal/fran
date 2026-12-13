@@ -28,7 +28,7 @@ use tauri::State;
 use tauri::ipc::{Channel, Response};
 
 use super::manager::{GitEvent, GitManager, OpenRepo, StatusSummary};
-use super::tree::{Node, Tree, TreeKey};
+use super::tree::{ListKey, Node, Tree};
 use crate::error::{AppError, AppResult};
 use crate::git_store::{GitLocalStore, RepositoryStore, checkout_key, note_remotes, path_of};
 
@@ -188,6 +188,8 @@ pub struct FolderRow {
     name: String,
     depth: u32,
     files: usize,
+    /// Files with a conflict among them.
+    conflicts: usize,
     included: Included,
     full: bool,
     open: bool,
@@ -282,6 +284,10 @@ pub fn change_of(entry: &Entry<'_>) -> &'static str {
     }
 }
 
+fn is_conflict(entry: &Entry<'_>) -> bool {
+    matches!(entry.kind, Kind::Unmerged(_))
+}
+
 fn change_rank(change: &str) -> u8 {
     match change {
         "!" => 0,
@@ -298,7 +304,7 @@ fn file_name(path: &[u8]) -> String {
     String::from_utf8_lossy(name).to_lowercase()
 }
 
-/// Positions in the one list in this order. Ties keep path order.
+/// Positions in the one list in this order, conflicts always first. Ties keep path order.
 pub fn ordered(snapshot: &Snapshot, order: ChangesOrder) -> Vec<u32> {
     let entries: Vec<Entry<'_>> = snapshot.rows(Section::All, 0, usize::MAX).collect();
     let mut positions: Vec<u32> = (0..entries.len() as u32).collect();
@@ -310,6 +316,7 @@ pub fn ordered(snapshot: &Snapshot, order: ChangesOrder) -> Vec<u32> {
         }
         ChangesOrder::Change => positions.sort_by_key(|at| (change_rank(change_of(&entries[*at as usize])), *at)),
     }
+    positions.sort_by_key(|at| !is_conflict(&entries[*at as usize]));
     positions
 }
 
@@ -358,14 +365,6 @@ fn paths_of(snapshot: &Snapshot, paths: &[String]) -> Vec<Vec<u8>> {
 }
 
 /// Every row of a section, or the ones the filter shows.
-fn section_paths(snapshot: &Snapshot, section: Section, filter: Option<&str>) -> Vec<Vec<u8>> {
-    let all: Vec<Vec<u8>> = snapshot.rows(section, 0, usize::MAX).map(|entry| entry.path.to_vec()).collect();
-    match filter.filter(|text| !text.is_empty()) {
-        Some(text) => snapshot.matching(section, text).into_iter().map(|position| all[position as usize].clone()).collect(),
-        None => all,
-    }
-}
-
 fn comparison_of(repo: &OpenRepo, path: &str, section: Section) -> AppResult<Comparison> {
     let snapshot = repo.checkout().snapshot();
     let entry = snapshot.find_shown(path).ok_or_else(|| AppError::not_found(format!("{path} isn't changed anymore")))?;
@@ -550,6 +549,7 @@ pub async fn git_status_rows(
     count: usize,
     filter: Option<String>,
     order: Option<ChangesOrder>,
+    conflicts_only: bool,
     // The folders open in the tree, every other one is closed. None for the flat list.
     tree: Option<Vec<String>>,
 ) -> AppResult<StatusPage> {
@@ -557,23 +557,19 @@ pub async fn git_status_rows(
     let (version, snapshot) = repo.snapshot();
     let selection = repo.selection.lock().map_err(|_| AppError::general("The list of checked files is damaged"))?.clone();
     let count = count.min(MOST_LIST_ROWS);
-    let filter = filter.as_deref().filter(|text| !text.is_empty());
-    let order = order.unwrap_or_default();
-    if let (Section::All, Some(open)) = (section, tree) {
-        let key = (version, order, filter.unwrap_or_default().to_string());
-        let built = tree_of(&repo, &key, &snapshot);
-        // While filtering every folder is open, so no match is hidden in a closed one.
-        let open = filter.is_none().then(|| open.into_iter().map(String::into_bytes).collect());
-        let lines = repo.trees.lock().map_err(|_| AppError::general("The file tree is damaged"))?.lines(&key, &built, open);
-        let rows = lines.iter().skip(from).take(count).filter_map(|at| tree_row(&built, *at as usize, &snapshot, &selection, &lines)).collect();
-        return Ok(StatusPage { version, total: lines.len(), files: built.leaves.len(), rows });
-    }
-    if section == Section::All && order != ChangesOrder::Path {
-        let positions = shown_positions(&repo, version, &snapshot, order, filter);
+    if section == Section::All {
+        let key = ListKey { version, order: order.unwrap_or_default(), filter: filter.unwrap_or_default(), conflicts_only };
+        if let Some(open) = tree {
+            let built = tree_of(&repo, &key, &snapshot);
+            let lines = tree_lines(&repo, &key, &built, open)?;
+            let rows = lines.iter().skip(from).take(count).filter_map(|at| tree_row(&built, *at as usize, &snapshot, &selection, &lines)).collect();
+            return Ok(StatusPage { version, total: lines.len(), files: built.leaves.len(), rows });
+        }
+        let positions = shown_positions(&repo, &key, &snapshot);
         let rows = positions.iter().skip(from).take(count).filter_map(|position| snapshot.rows(section, *position as usize, 1).next()).map(|entry| row(&entry, &selection)).collect();
         return Ok(StatusPage { version, total: positions.len(), files: positions.len(), rows });
     }
-    match filter {
+    match filter.as_deref().filter(|text| !text.is_empty()) {
         Some(text) => {
             let matching = snapshot.matching(section, text);
             let rows = matching.iter().skip(from).take(count).filter_map(|position| snapshot.rows(section, *position as usize, 1).next()).map(|entry| row(&entry, &selection)).collect();
@@ -595,34 +591,93 @@ pub struct ListedPath {
 
 /// Every file the one list shows, in its order, for the view with all files in one scroll.
 #[tauri::command]
-pub async fn git_status_paths(manager: State<'_, Arc<GitManager>>, checkout: String, filter: Option<String>, order: Option<ChangesOrder>) -> AppResult<Vec<ListedPath>> {
+pub async fn git_status_paths(
+    manager: State<'_, Arc<GitManager>>,
+    checkout: String,
+    filter: Option<String>,
+    order: Option<ChangesOrder>,
+    conflicts_only: bool,
+) -> AppResult<Vec<ListedPath>> {
     let repo = manager.get(&checkout)?;
     let (version, snapshot) = repo.snapshot();
-    let filter = filter.as_deref().filter(|text| !text.is_empty());
-    let positions = shown_positions(&repo, version, &snapshot, order.unwrap_or_default(), filter);
+    let key = ListKey { version, order: order.unwrap_or_default(), filter: filter.unwrap_or_default(), conflicts_only };
+    let positions = shown_positions(&repo, &key, &snapshot);
     let entries: Vec<Entry<'_>> = snapshot.rows(Section::All, 0, usize::MAX).collect();
     Ok(positions.iter().filter_map(|at| entries.get(*at as usize)).map(|entry| ListedPath { path: shown(entry.path), change: change_of(entry) }).collect())
 }
 
-/// Positions in the one list of the rows shown, in their order.
-fn shown_positions(repo: &OpenRepo, version: u64, snapshot: &Snapshot, order: ChangesOrder, filter: Option<&str>) -> Vec<u32> {
-    let sorted = repo.ordered(version, snapshot, order);
-    match filter {
-        Some(text) => {
-            let mut shown = vec![false; snapshot.section_len(Section::All)];
-            for position in snapshot.matching(Section::All, text) {
-                shown[position as usize] = true;
-            }
-            sorted.iter().copied().filter(|position| shown[*position as usize]).collect()
-        }
-        None => sorted.to_vec(),
-    }
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NextConflict {
+    path: String,
+    /// The folders it's in, to open in the tree.
+    folders: Vec<String>,
+    /// Its row in the list once those are open.
+    index: usize,
 }
 
-fn tree_of(repo: &OpenRepo, key: &TreeKey, snapshot: &Snapshot) -> Arc<Tree> {
+/// The first shown conflict after the file `after`, starting over at the end. None when the list shows no conflict.
+#[tauri::command]
+pub async fn git_next_conflict(
+    manager: State<'_, Arc<GitManager>>,
+    checkout: String,
+    after: Option<String>,
+    filter: Option<String>,
+    order: Option<ChangesOrder>,
+    conflicts_only: bool,
+    tree: Option<Vec<String>>,
+) -> AppResult<Option<NextConflict>> {
+    let repo = manager.get(&checkout)?;
+    let (version, snapshot) = repo.snapshot();
+    let key = ListKey { version, order: order.unwrap_or_default(), filter: filter.unwrap_or_default(), conflicts_only };
+    next_conflict(&repo, &key, &snapshot, &after.unwrap_or_default(), tree)
+}
+
+fn next_conflict(repo: &OpenRepo, key: &ListKey, snapshot: &Snapshot, after: &str, open: Option<Vec<String>>) -> AppResult<Option<NextConflict>> {
+    let tree = open.is_some().then(|| tree_of(repo, key, snapshot));
+    let positions = tree.as_ref().map_or_else(|| shown_positions(repo, key, snapshot), |tree| tree.leaves.clone());
+    let entries: Vec<Entry<'_>> = snapshot.rows(Section::All, 0, usize::MAX).collect();
+    let conflicts: Vec<(u32, String)> = positions.iter().map(|at| (*at, &entries[*at as usize])).filter(|(_, entry)| is_conflict(entry)).map(|(at, entry)| (at, shown(entry.path))).collect();
+    // One that was just resolved isn't among them anymore, so its path says where to go on.
+    let next = conflicts.iter().position(|(_, path)| path == after).map(|at| at + 1).or_else(|| conflicts.iter().position(|(_, path)| path.as_str() > after));
+    let Some((position, path)) = next.and_then(|at| conflicts.get(at)).or(conflicts.first()) else { return Ok(None) };
+    let (folders, index) = match (&tree, open) {
+        (Some(tree), Some(mut open)) => {
+            let folders: Vec<String> = tree.folders_above(*position).into_iter().map(shown).collect();
+            open.extend(folders.iter().cloned());
+            let lines = tree_lines(repo, key, tree, open)?;
+            (folders, lines.iter().position(|at| matches!(&tree.nodes[*at as usize].node, Node::File { position: file } if file == position)))
+        }
+        _ => (Vec::new(), positions.iter().position(|at| at == position)),
+    };
+    Ok(index.map(|index| NextConflict { path: path.clone(), folders, index }))
+}
+
+/// Positions in the one list of the rows shown, in their order.
+fn shown_positions(repo: &OpenRepo, key: &ListKey, snapshot: &Snapshot) -> Vec<u32> {
+    let mut positions = repo.ordered(key.version, snapshot, key.order).to_vec();
+    if key.conflicts_only {
+        // They come first in every order.
+        positions.truncate(snapshot.section_len(Section::Conflicts));
+    }
+    if !key.filter.is_empty() {
+        let mut matching = vec![false; snapshot.section_len(Section::All)];
+        for position in snapshot.matching(Section::All, &key.filter) {
+            matching[position as usize] = true;
+        }
+        positions.retain(|position| matching[*position as usize]);
+    }
+    positions
+}
+
+fn tree_lines(repo: &OpenRepo, key: &ListKey, tree: &Tree, open: Vec<String>) -> AppResult<Arc<Vec<u32>>> {
+    let open = open.into_iter().map(String::into_bytes).collect();
+    Ok(repo.trees.lock().map_err(|_| AppError::general("The file tree is damaged"))?.lines(key, tree, open))
+}
+
+fn tree_of(repo: &OpenRepo, key: &ListKey, snapshot: &Snapshot) -> Arc<Tree> {
     let build = || {
-        let filter = Some(key.2.as_str()).filter(|text| !text.is_empty());
-        let positions = shown_positions(repo, key.0, snapshot, key.1, filter);
+        let positions = shown_positions(repo, key, snapshot);
         let entries: Vec<Entry<'_>> = snapshot.rows(Section::All, 0, usize::MAX).collect();
         Tree::build(positions.iter().map(|position| (*position, entries[*position as usize].path)))
     };
@@ -648,6 +703,7 @@ fn tree_row(tree: &Tree, at: usize, snapshot: &Snapshot, selection: &Selection, 
                 name: name.trim_end_matches('/').to_string(),
                 depth: node.depth,
                 files: files.len(),
+                conflicts: entries.iter().filter(|entry| is_conflict(entry)).count(),
                 included: included_of(entries.iter().map(|entry| shown_included(entry, selection))),
                 full: included_of(takeable) == Included::All,
                 open,
@@ -694,6 +750,7 @@ pub async fn git_picked_rows(
     folders: Vec<String>,
     filter: Option<String>,
     order: Option<ChangesOrder>,
+    conflicts_only: bool,
 ) -> AppResult<PickedRows> {
     let repo = manager.get(&checkout)?;
     let (version, snapshot) = repo.snapshot();
@@ -704,7 +761,7 @@ pub async fn git_picked_rows(
             return;
         }
         let path = shown(entry.path);
-        if change_of(&entry) == "!" {
+        if is_conflict(&entry) {
             picked.conflicts.push(path.clone());
         }
         if matches!(entry.kind, Kind::Untracked) {
@@ -713,8 +770,7 @@ pub async fn git_picked_rows(
         picked.paths.push(path);
     };
     if !folders.is_empty() {
-        let filter = filter.as_deref().filter(|text| !text.is_empty());
-        let key = (version, order.unwrap_or_default(), filter.unwrap_or_default().to_string());
+        let key = ListKey { version, order: order.unwrap_or_default(), filter: filter.unwrap_or_default(), conflicts_only };
         let tree = tree_of(&repo, &key, &snapshot);
         for folder in folders {
             let Some(under) = tree.files_in(folder.as_bytes()) else { continue };
@@ -785,7 +841,7 @@ pub async fn git_diff_open(manager: State<'_, Arc<GitManager>>, checkout: String
     let comparison = comparison_of(&repo, &path, section)?;
     let opened = repo.diffs.open(&comparison, whitespace, options).await?;
     // A conflict is resolved in the file, so its lines aren't picked.
-    let conflict = repo.checkout().snapshot().find(&comparison.path).is_some_and(|entry| matches!(entry.kind, Kind::Unmerged(_)));
+    let conflict = repo.checkout().snapshot().find(&comparison.path).is_some_and(|entry| is_conflict(&entry));
     let chosen = match (&opened.compared, section) {
         (Compared::Text { diff, .. }, Section::All) if !conflict => {
             let (path, diff) = (comparison.path.clone(), diff.clone());
@@ -1042,13 +1098,15 @@ pub async fn git_set_included(manager: State<'_, Arc<GitManager>>, checkout: Str
     repo.select_undoably(checks_label(&paths, included, false), |selection| selection.set(paths, included))
 }
 
-/// Checks or unchecks every file, or the ones the filter shows.
+/// Checks or unchecks every file, or the ones a narrowed list shows.
 #[tauri::command]
-pub async fn git_set_all_included(manager: State<'_, Arc<GitManager>>, checkout: String, included: bool, filter: Option<String>) -> AppResult<StatusSummary> {
+pub async fn git_set_all_included(manager: State<'_, Arc<GitManager>>, checkout: String, included: bool, filter: Option<String>, conflicts_only: bool) -> AppResult<StatusSummary> {
     let repo = manager.get(&checkout)?;
-    let paths = section_paths(&repo.checkout().snapshot(), Section::All, filter.as_deref());
-    let every = filter.as_deref().is_none_or(str::is_empty);
-    repo.select_undoably(checks_label(&paths, included, every), |selection| selection.set(paths, included))
+    let (version, snapshot) = repo.snapshot();
+    let key = ListKey { version, order: ChangesOrder::default(), filter: filter.unwrap_or_default(), conflicts_only };
+    let entries: Vec<Entry<'_>> = snapshot.rows(Section::All, 0, usize::MAX).collect();
+    let paths: Vec<Vec<u8>> = shown_positions(&repo, &key, &snapshot).into_iter().map(|at| entries[at as usize].path.to_vec()).collect();
+    repo.select_undoably(checks_label(&paths, included, !key.narrowed()), |selection| selection.set(paths, included))
 }
 
 #[derive(Serialize)]
@@ -1385,4 +1443,78 @@ pub async fn git_commit_diff_open(manager: State<'_, Arc<GitManager>>, checkout:
     let files = repo.any_commit_files(&commit).await?;
     let file = files.files.iter().find(|file| shown(&file.path) == path).ok_or_else(|| AppError::not_found(format!("{path} isn't in this commit")))?;
     OpenedDiff::from(repo.diffs.open(&file.comparison(), whitespace, options).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILES: [&str; 6] = ["README.md", "docs/b.txt", "src/deep/inner/b.txt", "src/deep/ok.txt", "src/z.txt", "z.txt"];
+    const CONFLICTS: [&str; 3] = ["src/deep/inner/b.txt", "src/z.txt", "z.txt"];
+
+    /// A merge that changes every file and stopped at the conflicts.
+    async fn stopped_merge(manager: &GitManager, app: &Path) {
+        let git = manager.git().await.unwrap();
+        let commit = ["-c", "user.name=Fran", "-c", "user.email=fran@corp.example", "commit", "--quiet", "--no-gpg-sign", "-am", "Change files"];
+        let write = |paths: &[&str], text: &str| {
+            for path in paths {
+                std::fs::create_dir_all(app.join(path).parent().unwrap()).unwrap();
+                std::fs::write(app.join(path), text).unwrap();
+            }
+        };
+        git.command(app).args(["init", "--quiet", "--initial-branch=main"]).run().await.unwrap();
+        write(&FILES, "first\n");
+        git.command(app).args(["add", "--all"]).run().await.unwrap();
+        git.command(app).args(commit).run().await.unwrap();
+        git.command(app).args(["switch", "--quiet", "--create", "topic"]).run().await.unwrap();
+        write(&FILES, "from topic\n");
+        git.command(app).args(commit).run().await.unwrap();
+        git.command(app).args(["switch", "--quiet", "main"]).run().await.unwrap();
+        write(&CONFLICTS, "from main\n");
+        git.command(app).args(commit).run().await.unwrap();
+        assert!(git.command(app).args(["merge", "--no-commit", "topic"]).run().await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn conflicts_come_first_count_in_the_folders_above_them_and_are_reached_one_by_one() {
+        let dir = std::env::temp_dir().join(format!("fran-conflicts-{}", uuid::Uuid::new_v4()));
+        let app = dir.join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        let manager = GitManager::new(dir.join("data"));
+        stopped_merge(&manager, &app).await;
+        let (_, repo) = open_checkout(&manager, app, "r1", None, Channel::new(|_| Ok(()))).await.unwrap();
+        repo.checkout().refresh().await.unwrap();
+        let snapshot = repo.checkout().snapshot();
+        // A version of its own, so the open checkout's lists are never taken for this one's.
+        let key = |order, filter: &str, conflicts_only| ListKey { version: 1_000, order, filter: filter.to_string(), conflicts_only };
+        let entries: Vec<Entry<'_>> = snapshot.rows(Section::All, 0, usize::MAX).collect();
+        let paths = |key: ListKey| -> Vec<String> { shown_positions(&repo, &key, &snapshot).into_iter().map(|at| shown(entries[at as usize].path)).collect() };
+
+        assert_eq!(paths(key(ChangesOrder::Path, "", false)), [&CONFLICTS[..], &["README.md", "docs/b.txt", "src/deep/ok.txt"]].concat());
+        assert_eq!(paths(key(ChangesOrder::Name, "", false)), [&CONFLICTS[..], &["docs/b.txt", "src/deep/ok.txt", "README.md"]].concat());
+        assert_eq!(paths(key(ChangesOrder::Change, "", false))[..3], CONFLICTS);
+        assert_eq!(paths(key(ChangesOrder::Path, "b.txt", false)), ["src/deep/inner/b.txt", "docs/b.txt"]);
+        assert_eq!(paths(key(ChangesOrder::Path, "b.txt", true)), ["src/deep/inner/b.txt"]);
+
+        let all = key(ChangesOrder::Path, "", false);
+        let tree = tree_of(&repo, &all, &snapshot);
+        let lines = tree.lines(None);
+        let mut inside = Vec::new();
+        for at in &lines {
+            if let Some(ListRow::Folder(folder)) = tree_row(&tree, *at as usize, &snapshot, &Selection::default(), &lines) {
+                inside.push((folder.path, folder.conflicts));
+            }
+        }
+        assert_eq!(inside, [("docs/", 0), ("src/", 2), ("src/deep/", 1), ("src/deep/inner/", 1)].map(|(path, conflicts)| (path.to_string(), conflicts)));
+
+        let next = |key: &ListKey, after: &str, open: Option<Vec<String>>| next_conflict(&repo, key, &snapshot, after, open).unwrap();
+        let found = |path: &str, folders: &[&str], index| Some(NextConflict { path: path.to_string(), folders: folders.iter().map(|folder| folder.to_string()).collect(), index });
+        assert_eq!(next(&all, "", Some(Vec::new())), found("src/deep/inner/b.txt", &["src/", "src/deep/", "src/deep/inner/"], 4), "docs/, src/, deep/ and inner/ are above it");
+        assert_eq!(next(&all, "src/deep/inner/b.txt", Some(Vec::new())), found("src/z.txt", &["src/"], 3), "deep/ stays closed above it");
+        assert_eq!(next(&all, "z.txt", None), found("src/deep/inner/b.txt", &[], 0), "past the last one it starts over");
+        assert_eq!(next(&all, "src/deep/ok.txt", None), found("src/z.txt", &[], 1), "a resolved file goes on from where it was");
+        assert_eq!(next(&key(ChangesOrder::Path, "README", false), "", None), None);
+        manager.close_all();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

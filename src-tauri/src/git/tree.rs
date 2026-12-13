@@ -113,20 +113,45 @@ impl Tree {
             Node::File { .. } => None,
         }
     }
+
+    /// The folders a file is in, the outermost first.
+    pub fn folders_above(&self, position: u32) -> Vec<&[u8]> {
+        let Some(leaf) = self.leaves.iter().position(|at| *at == position) else { return Vec::new() };
+        self.nodes
+            .iter()
+            .filter_map(|node| match &node.node {
+                Node::Folder { path, leaves, .. } if leaves.contains(&(leaf as u32)) => Some(path.as_slice()),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
-/// The list version, its order and the filter a tree was built for.
-pub type TreeKey = (u64, ChangesOrder, String);
+/// The list's version and how the window shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListKey {
+    pub version: u64,
+    pub order: ChangesOrder,
+    pub filter: String,
+    pub conflicts_only: bool,
+}
+
+impl ListKey {
+    /// Some files may be left out of the list.
+    pub fn narrowed(&self) -> bool {
+        self.conflicts_only || !self.filter.is_empty()
+    }
+}
 
 /// The last tree and the last lines shown of it, so scrolling builds nothing again.
 #[derive(Default)]
 pub struct TreeCache {
-    tree: Option<(TreeKey, Arc<Tree>)>,
-    lines: Option<(TreeKey, Option<Vec<Vec<u8>>>, Arc<Vec<u32>>)>,
+    tree: Option<(ListKey, Arc<Tree>)>,
+    lines: Option<(ListKey, Option<Vec<Vec<u8>>>, Arc<Vec<u32>>)>,
 }
 
 impl TreeCache {
-    pub fn tree(&mut self, key: &TreeKey, build: impl FnOnce() -> Tree) -> Arc<Tree> {
+    pub fn tree(&mut self, key: &ListKey, build: impl FnOnce() -> Tree) -> Arc<Tree> {
         if let Some((at, tree)) = &self.tree
             && at == key
         {
@@ -137,7 +162,9 @@ impl TreeCache {
         tree
     }
 
-    pub fn lines(&mut self, key: &TreeKey, tree: &Tree, mut open: Option<Vec<Vec<u8>>>) -> Arc<Vec<u32>> {
+    /// While the list is narrowed every folder is open, so no match is hidden in a closed one.
+    pub fn lines(&mut self, key: &ListKey, tree: &Tree, open: Vec<Vec<u8>>) -> Arc<Vec<u32>> {
+        let mut open = (!key.narrowed()).then_some(open);
         if let Some(open) = &mut open {
             open.sort();
             open.dedup();
