@@ -71,6 +71,11 @@ impl Checkout {
     /// Commits the last commit with `picked` on top, through an index of Fran's own, so a hook that fails leaves
     /// nothing behind. The real index then catches up for the committed paths only, and keeps what else is staged.
     pub async fn commit(self: &Arc<Self>, options: CommitOptions, picked: Picked) -> GitResult<(Oid, Step)> {
+        self.commit_telling(options, picked, |_| {}).await
+    }
+
+    /// `printed` gets each line git and its hooks print while it commits.
+    pub async fn commit_telling(self: &Arc<Self>, options: CommitOptions, picked: Picked, printed: impl FnMut(&str) + Send + 'static) -> GitResult<(Oid, Step)> {
         if options.message.trim().is_empty() && !options.amend {
             return Err(GitError::general("A commit needs a message"));
         }
@@ -125,7 +130,7 @@ impl Checkout {
             if !keeps_message {
                 command = command.stdin(options.message.clone().into_bytes());
             }
-            command.run().await?;
+            command.on_progress(printed).run().await?;
 
             // The commit is made. The real index only lags behind for the committed paths, and the list compares the
             // last commit with the disk either way, so a failure here isn't one of the commit's.
@@ -177,12 +182,7 @@ mod tests {
         let repo = TestRepo::new().await;
         repo.write("a.txt", "a\n");
         repo.commit_all("first").await;
-        repo.write(".git/hooks/pre-commit", "#!/bin/sh\necho 'lint failed' >&2\nexit 1\n");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(repo.dir().join(".git/hooks/pre-commit"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        repo.hook("pre-commit", "echo 'lint failed' >&2\nexit 1\n");
         repo.write("a.txt", "changed\n");
         let checkout = Checkout::open(repo.program(), repo.dir()).await.unwrap();
         checkout.refresh().await.unwrap();
@@ -190,6 +190,34 @@ mod tests {
         assert!(error.message.contains("lint failed"), "{}", error.message);
         let rows: Vec<(u8, u8)> = checkout.snapshot().entries().map(|entry| (entry.staged, entry.unstaged)).collect();
         assert_eq!(rows, [(b'.', b'M')]);
+    }
+
+    #[tokio::test]
+    async fn what_a_hook_prints_shows_while_it_runs_and_all_of_it_is_in_the_error() {
+        let repo = TestRepo::new().await;
+        repo.write("a.txt", "a\n");
+        repo.hook("pre-commit", "echo 'Running lint'\nsleep 1\necho 'Running tests' >&2\nsleep 1\n[ ! -e fail ]\n");
+        let checkout = Checkout::open(repo.program(), repo.dir()).await.unwrap();
+        checkout.refresh().await.unwrap();
+        let (send, mut printed) = tokio::sync::mpsc::unbounded_channel();
+        let picked = || Picked { whole: vec![b"a.txt".to_vec()], parts: Vec::new() };
+        let commit = checkout.commit_telling(message("first"), picked(), move |line| send.send(line.to_string()).unwrap());
+        tokio::pin!(commit);
+        let mut before_the_end = Vec::new();
+        loop {
+            tokio::select! {
+                biased;
+                done = &mut commit => break done.map(|_| ()).unwrap(),
+                Some(line) = printed.recv() => before_the_end.push(line),
+            }
+        }
+        assert_eq!(before_the_end, ["Running lint", "Running tests"]);
+
+        repo.write("a.txt", "b\n");
+        repo.write("fail", "");
+        checkout.refresh().await.unwrap();
+        let error = checkout.commit(message("second"), picked()).await.unwrap_err();
+        assert_eq!(error.message, "Running lint\nRunning tests");
     }
 
     #[tokio::test]

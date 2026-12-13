@@ -11,6 +11,9 @@ import Button from "@core/components/Button/Button";
 import Input from "@core/components/Input/Input";
 import Toggle from "@core/components/Switch/Switch";
 import Spinner from "@core/components/Spinner/Spinner";
+import { fullTextTooltip } from "@core/components/Tooltip/Tooltip";
+
+const SLOW_SECONDS = 2;
 
 function CommitBox(props: { tabId: string }) {
   const git = useGitState;
@@ -41,8 +44,23 @@ function CommitBox(props: { tabId: string }) {
   const disabled = createMemo(() => blocked() !== null || Boolean(tab()?.busy));
   const committing = createMemo(() => {
     const busy = tab()?.busy;
-    return busy?.kind === "commit" ? busy.label : null;
+    return busy?.kind === "commit" ? busy : null;
   });
+  const started = createMemo(() => committing()?.since ?? null);
+  const [seconds, setSeconds] = createSignal(0);
+  createEffect(started, since => {
+    setSeconds(0);
+    if (since === null) return;
+    const ticker = setInterval(() => setSeconds(Math.floor((Date.now() - since) / 1000)), 250);
+    return () => clearInterval(ticker);
+  });
+  // A commit that takes this long is usually waiting for a hook.
+  const slow = createMemo(() => committing() !== null && seconds() >= SLOW_SECONDS);
+  const progress = createMemo(() => {
+    const running = committing();
+    return running && (slow() ? `${running.label}, ${seconds()} s` : running.label);
+  });
+  const printed = createMemo(() => (slow() ? committing()?.line ?? null : null));
   const branchName = createMemo(() => status()?.branch.name ?? "detached HEAD");
   const place = createMemo(() => git.placeOf(props.tabId));
   const mentions = createMentions(place);
@@ -97,12 +115,14 @@ function CommitBox(props: { tabId: string }) {
         }}
         onBlur={mentions.close}
         placeholder={placeholder()}
+        readOnly={committing() !== null}
         spellcheck
       />
       <textarea
         class={styles.Description}
         value={tab()?.description ?? ""}
         placeholder="Description"
+        readonly={committing() !== null}
         spellcheck="true"
         onInput={event => {
           git.setDraft(props.tabId, { description: event.currentTarget.value });
@@ -115,20 +135,25 @@ function CommitBox(props: { tabId: string }) {
           <ShieldAlert size={14} />
           {branchNote()}
         </span>
-      </Show>      <div class={styles.AmendRow}>
-        <Toggle checked={amend()} onChange={on => void git.setAmend(props.tabId, on)} />
+      </Show>
+      <div class={styles.AmendRow}>
+        <Toggle checked={amend()} disabled={committing() !== null}onChange={on => void git.setAmend(props.tabId, on)} />
         <span>Amend last commit</span>
       </div>
+      <Show when={printed()}>
+        <span ref={fullTextTooltip(printed)} class={styles.CommitPrinted}>{printed()}</span>
+      </Show>
       <Button
         variant="primary"
         disabled={disabled()}
+        style={{ opacity: committing() ? 1 : undefined, "font-variant-numeric": "tabular-nums" }}
         tooltip={blocked() ?? `To ${branchName()}, ${IS_MAC ? "Cmd" : "Ctrl"}+Enter`}
         onClick={() => void git.commit(props.tabId)}
       >
         <Show when={committing()} fallback={<GitCommit size={15} />}>
           <Spinner size={15} />
         </Show>
-        {committing() ?? label()}
+        {progress() ?? label()}
       </Button>
     </div>
   );

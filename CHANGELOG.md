@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - A branch name can be typed with spaces and other characters git refuses. The dialog shows the name it will get, and says when a name is taken before anything is stashed or created.
 - Applying a stash that was made on another branch asks first.
+- The Commit button reacts right away. When a commit takes longer than 2 seconds it counts them, and the last line your hooks printed shows above it. The message can't be edited until the commit is done.
+- The branch and fetch buttons keep their width while their text changes.
 - "New branch" is next to the search in the branch list.
 - A submodule's change lists its commits with their authors, and picking one shows only that commit's files. File names are no longer cut off by long folders, and clicking a commit id copies it.
 - Opening a repository from Home while a tab only has one of its submodules open makes a new tab.
@@ -30,6 +32,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A new pull request starts with the repository's real default branch, not the first of main, master, develop or trunk.
 - Starting a new pull request replaced the comparison open in History.
 - Files of a comparison in History stopped opening after you looked at 8 other comparisons or stashes.
+- Switching branch in a large repository read the list of changes over and over while git was still writing files. It's read once, when the switch is done.
+- When the list of changes couldn't be read, it stayed out of date until something else changed. Fran tries again by itself, and a commit or switch that worked isn't reported as failed because of it.
+- The spinner in blue buttons, like Commit, couldn't be seen.
+- Dialogs with a text field, like New branch, didn't put the cursor in it.
+- The error from a failed git hook showed color codes and ran its lines together.
 - In the branch list, the last branch pointed at stayed marked while the mouse was on the button below the list.
 
 ## [0.5.4] - 2026-12-09

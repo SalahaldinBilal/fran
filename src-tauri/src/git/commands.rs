@@ -37,6 +37,7 @@ const FIRST_ROWS: u32 = 200;
 const MOST_ROWS: u32 = 2_000;
 const MOST_LIST_ROWS: usize = 1_000;
 const MOST_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
+const LINE_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -985,16 +986,39 @@ pub async fn git_ignore(manager: State<'_, Arc<GitManager>>, checkout: String, p
     Ok(repo.checkout().ignore(paths).await?)
 }
 
-/// Commits the checked files and lines.
+/// Passes the newest line on a few times a second, since a hook can print thousands.
+fn newest_line_to(events: Channel<String>) -> impl FnMut(&str) + Send + 'static {
+    let (newest, mut lines) = tokio::sync::watch::channel(String::new());
+    tauri::async_runtime::spawn(async move {
+        while lines.changed().await.is_ok() {
+            let line = lines.borrow_and_update().clone();
+            if events.send(line).is_err() {
+                break;
+            }
+            tokio::time::sleep(LINE_EVERY).await;
+        }
+    });
+    move |line| {
+        newest.send_replace(git_engine::error::scrub(line));
+    }
+}
+
+/// Commits the checked files and lines. `printed` gets what git and its hooks print while they run.
 #[tauri::command]
-pub async fn git_commit(manager: State<'_, Arc<GitManager>>, settings: State<'_, Arc<crate::settings::SettingsStore>>, checkout: String, options: CommitOptions) -> AppResult<String> {
+pub async fn git_commit(
+    manager: State<'_, Arc<GitManager>>,
+    settings: State<'_, Arc<crate::settings::SettingsStore>>,
+    checkout: String,
+    options: CommitOptions,
+    printed: Channel<String>,
+) -> AppResult<String> {
     let repo = manager.get(&checkout)?;
     // Git records a merge's resolutions when it's committed.
     super::operations::remember_resolutions(&settings, &repo);
     // The repository's own author may have been set in a terminal since it was opened.
     manager.apply_author(&repo).await;
     let selection = repo.selection.lock().map_err(|_| AppError::general("The list of checked files is damaged"))?.clone();
-    let (oid, step) = commit_selected(&repo.diffs, options, &selection).await?;
+    let (oid, step) = commit_selected(&repo.diffs, options, &selection, newest_line_to(printed)).await?;
     repo.select(Selection::committed)?;
     repo.done(Some(step));
     Ok(oid.to_string())
@@ -1082,8 +1106,7 @@ fn stale_submodules(snapshot: &Snapshot) -> HashSet<String> {
 async fn switching(repo: &OpenRepo, switch: impl Future<Output = git_engine::GitResult<git_engine::undo::Step>>) -> AppResult<Vec<String>> {
     let before = stale_submodules(&repo.checkout().snapshot());
     repo.done(Some(switch.await?));
-    let Ok(after) = repo.checkout().refresh().await else { return Ok(Vec::new()) };
-    Ok(stale_submodules(&after).into_iter().filter(|path| !before.contains(path)).collect())
+    Ok(stale_submodules(&repo.checkout().snapshot()).into_iter().filter(|path| !before.contains(path)).collect())
 }
 
 #[tauri::command]

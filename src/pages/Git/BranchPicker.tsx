@@ -215,7 +215,7 @@ function BranchPicker(props: { tabId: string }) {
           </Show>
         </span>
         <span class={styles.PickerText}>
-          <span class={styles.PickerCaption}>{working() ?? "Current branch"}</span>
+          <span ref={fullTextTooltip(working)} class={styles.PickerCaption}>{working() ?? "Current branch"}</span>
           <span ref={fullTextTooltip(label)} class={styles.PickerLabel}>{label()}</span>
         </span>
         <Show when={branchRequest()}>

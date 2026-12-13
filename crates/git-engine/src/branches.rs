@@ -103,6 +103,7 @@ impl Checkout {
     pub async fn switch_branch(self: &Arc<Self>, name: String, remote: bool) -> GitResult<Step> {
         let name = checked(self, &name).await?;
         self.write(move |checkout| async move {
+            let _switching = checkout.switching();
             let from = checkout.head().await?;
             let command = if remote { checkout.command().args(["switch", "--quiet", "--track"]).arg(&name) } else { checkout.command().args(["switch", "--quiet", "--no-guess"]).arg(&name) };
             command.run().await?;
@@ -124,6 +125,7 @@ impl Checkout {
             other => other,
         };
         self.write(move |checkout| async move {
+            let _switching = checkout.switching();
             let from = checkout.head().await?;
             let mut command = checkout.command().args(["switch", "--quiet", "--no-track", "--create"]).arg(&name);
             if let Some(start) = start {
@@ -164,6 +166,7 @@ impl Checkout {
             return Err(GitError::general(format!("\"{commit}\" isn't a commit id")));
         }
         self.write(move |checkout| async move {
+            let _switching = checkout.switching();
             let from = checkout.head().await?;
             checkout.command().args(["switch", "--quiet", "--detach", "--end-of-options"]).arg(&commit).run().await?;
             Ok(Step::Switch { from, to: checkout.head().await?, created: None, remake: None })

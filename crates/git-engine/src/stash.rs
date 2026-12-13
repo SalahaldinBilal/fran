@@ -320,6 +320,7 @@ impl Checkout {
         }
         self.command().args(["check-ref-format", "--branch", &name]).run().await.map_err(|_| GitError::general(format!("\"{name}\" can't be a branch name")))?;
         self.write(move |checkout| async move {
+            let _switching = checkout.switching();
             let at = checkout.stash_position(&id).await?;
             checkout.command().args(["stash", "branch", &name, &format!("stash@{{{at}}}")]).run().await?;
             Ok(())

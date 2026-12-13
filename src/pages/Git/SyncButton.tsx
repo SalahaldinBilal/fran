@@ -9,7 +9,7 @@ import { MenuItem } from "@core/states/contextMenuState";
 import { forgeModule } from "@core/forges";
 import { formatAgo, plural } from "@core/helpers";
 import Spinner from "@core/components/Spinner/Spinner";
-import { fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
+import { cutsOff, fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
 import { openMenuBelow } from "./RepoPicker";
 
 type Action = "fetch" | "pull" | "push" | "publish";
@@ -169,7 +169,7 @@ function SyncButton(props: { tabId: string }) {
             </Show>
           </span>
           <span class={styles.PickerText}>
-            <span ref={tooltip(captionTip)} class={[styles.PickerCaption, { [styles.CaptionFailed]: captionTip() !== null }]}>{caption()}</span>
+            <span ref={fullTextTooltip(() => captionTip() ?? caption(), element => captionTip() !== null || cutsOff(element))} class={[styles.PickerCaption, { [styles.CaptionFailed]: captionTip() !== null }]}>{caption()}</span>
             <span ref={fullTextTooltip(label)} class={styles.PickerLabel}>{label()}</span>
           </span>
           <span class={styles.SyncCounts}>

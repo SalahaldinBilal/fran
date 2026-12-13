@@ -3,9 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use tokio::sync::{Mutex, MutexGuard, watch};
 use tokio::task::JoinHandle;
+use tokio::time::{Instant, timeout};
 
 use crate::attributes::Attributes;
 use crate::config::Config;
@@ -29,6 +31,9 @@ const FOLD_PAST: usize = 10_000;
 const STATUS_LIMIT: usize = 128 * 1024 * 1024;
 /// A Windows command line holds about 32,000 characters.
 const FOLDERS_AT_ONCE: usize = 50;
+/// After a failed read, doubled with each one that fails again.
+const FIRST_RETRY: Duration = Duration::from_secs(1);
+const LONGEST_RETRY: Duration = Duration::from_secs(30);
 
 pub struct Checkout {
     git: Arc<Git>,
@@ -42,6 +47,9 @@ pub struct Checkout {
     ignored: Mutex<IgnoredFolders>,
     refreshing: Mutex<()>,
     writing: Mutex<()>,
+    switches: watch::Sender<Switches>,
+    /// Why the list couldn't be read, until a whole look at everything works again.
+    unread: watch::Sender<Option<GitError>>,
     snapshot: watch::Sender<Arc<Snapshot>>,
     edits: watch::Sender<u64>,
     /// How long git took for the last whole status, in milliseconds.
@@ -52,6 +60,23 @@ pub struct Checkout {
     author: std::sync::RwLock<Option<(String, String)>>,
     /// From an author profile with a signing key.
     signing: std::sync::RwLock<Option<Signing>>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Switches {
+    running: bool,
+    /// The last one's own refresh starts after this, so it finds everything that changed before.
+    ended: Option<Instant>,
+}
+
+/// Git is writing another commit's files. No list is read or published until it's dropped.
+pub(crate) struct Switching<'a>(&'a Checkout);
+
+impl Drop for Switching<'_> {
+    fn drop(&mut self) {
+        self.0.attributes.forget();
+        self.0.switches.send_replace(Switches { running: false, ended: Some(Instant::now()) });
+    }
 }
 
 /// Keeps the snapshot current until it's dropped.
@@ -110,6 +135,8 @@ impl Checkout {
             common_dir,
             refreshing: Mutex::new(()),
             writing: Mutex::new(()),
+            switches: watch::Sender::new(Switches::default()),
+            unread: watch::Sender::new(None),
             status_millis: std::sync::atomic::AtomicU64::new(0),
             remember_resolutions: std::sync::atomic::AtomicBool::new(false),
             author: std::sync::RwLock::new(None),
@@ -231,7 +258,8 @@ impl Checkout {
     }
 
     /// Runs a change in a task of its own, so a caller that stops waiting never stops git while it holds `index.lock`.
-    /// The list is read again after it, also when it failed half way.
+    /// The list is read again after it, also when it failed half way. When only that read fails, the change still counts
+    /// as done, and `watch` says so and reads again.
     pub async fn write<T, F>(self: &Arc<Self>, work: impl FnOnce(Arc<Self>) -> F + Send + 'static) -> GitResult<T>
     where
         T: Send + 'static,
@@ -243,10 +271,16 @@ impl Checkout {
                 let _turn = checkout.write_turn().await;
                 work(checkout.clone()).await
             };
-            let refreshed = checkout.refresh().await;
-            result.and_then(|done| refreshed.map(|_| done))
+            let _ = checkout.refresh().await;
+            result
         });
         task.await.map_err(|_| GitError::general("A change to the repository stopped unexpectedly"))?
+    }
+
+    /// Hold it in a `write` while git switches to another commit. The `write`'s own refresh then reads the result once.
+    pub(crate) fn switching(&self) -> Switching<'_> {
+        self.switches.send_modify(|switches| switches.running = true);
+        Switching(self)
     }
 
     fn status(&self, folded: bool) -> GitCommand {
@@ -254,9 +288,16 @@ impl Checkout {
         self.command().args(["status", "--porcelain=v2", "-z", "--ignore-submodules=none", untracked]).limit(STATUS_LIMIT).background()
     }
 
+    /// Waits for a switch that's running.
     pub async fn refresh(&self) -> GitResult<Arc<Snapshot>> {
+        let _ = self.switches.subscribe().wait_for(|switches| !switches.running).await;
         let _turn = self.refreshing.lock().await;
-        self.refresh_everything().await
+        self.refresh_everything().await.inspect_err(|error| self.missed(error))
+    }
+
+    /// What changed isn't in the list, so only a whole look finds it now.
+    fn missed(&self, error: &GitError) {
+        self.unread.send_replace(Some(error.clone()));
     }
 
     async fn refresh_everything(&self) -> GitResult<Arc<Snapshot>> {
@@ -280,14 +321,19 @@ impl Checkout {
         self.status_millis.store(started.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
         let mut snapshot = snapshot;
         snapshot.branch.operation = crate::operation::read(&self.git_dir, snapshot.branch.name.as_deref());
+        self.unread.send_if_modified(|unread| unread.take().is_some());
         Ok(self.publish(snapshot))
     }
 
     /// After these paths changed on disk. Ignored ones cost almost nothing.
     pub async fn refresh_paths(&self, paths: BTreeSet<Vec<u8>>) -> GitResult<Arc<Snapshot>> {
         let _turn = self.refreshing.lock().await;
+        self.read_paths(paths).await.inspect_err(|error| self.missed(error))
+    }
+
+    async fn read_paths(&self, paths: BTreeSet<Vec<u8>>) -> GitResult<Arc<Snapshot>> {
         let mut ignored = self.ignored.lock().await;
-        if paths.iter().any(|path| is_ignore_file(path) || path == b".gitattributes" || path.ends_with(b"/.gitattributes")) {
+        if self.unread.borrow().is_some() || paths.iter().any(|path| is_ignore_file(path) || path == b".gitattributes" || path.ends_with(b"/.gitattributes")) {
             ignored.forget();
             self.attributes.forget();
             return self.refresh_everything().await;
@@ -353,8 +399,12 @@ impl Checkout {
     }
 
     fn publish(&self, snapshot: Snapshot) -> Arc<Snapshot> {
-        self.edits.send_modify(|count| *count += 1);
         let current = self.snapshot();
+        // A read that was going when a switch began may have seen half of it.
+        if self.switches.borrow().running {
+            return current;
+        }
+        self.edits.send_modify(|count| *count += 1);
         if current.same_as(&snapshot) {
             return current;
         }
@@ -398,43 +448,75 @@ impl Checkout {
         }
         let (limits, limited) = watch::channel(watcher.limited());
         let checkout = self.clone();
-        let task = tokio::spawn(async move {
-            let mut failing = false;
-            while let Some(change) = watcher.next(&checkout.root).await {
+        let following = async move {
+            while let Some((change, last)) = watcher.next(&checkout.root).await {
+                let mut unseen = false;
                 if FOLDER_BY_FOLDER {
-                    checkout.follow_changes(&mut watcher, &change).await;
+                    unseen = checkout.follow_changes(&mut watcher, &change).await;
                     limits.send_if_modified(|limited| std::mem::replace(limited, watcher.limited()) != *limited);
                 }
-                let result = match change {
-                    Change::Files(paths) => checkout.refresh_paths(paths).await,
-                    Change::Everything { settings } => {
-                        checkout.ignored.lock().await.forget();
-                        let reloaded = if settings {
-                            checkout.attributes.forget();
-                            checkout.reload_config().await
-                        } else {
-                            Ok(())
-                        };
-                        let refreshed = checkout.refresh().await;
-                        reloaded.and(refreshed)
+                let switches = *checkout.switches.borrow();
+                // A switch's own refresh finds these, except in a folder that was only watched once it had begun.
+                let covered = switches.running || (!unseen && switches.ended.is_some_and(|ended| last < ended));
+                match change {
+                    Change::Files(paths) if !covered => {
+                        let _ = checkout.refresh_paths(paths).await;
                     }
-                };
-                let error = result.err();
-                let was_failing = std::mem::replace(&mut failing, error.is_some());
-                if was_failing || failing {
-                    failed(error);
+                    change => {
+                        checkout.ignored.lock().await.forget();
+                        let reloaded = if change == (Change::Everything { settings: true }) { checkout.reload_settings().await } else { Ok(()) };
+                        if !covered {
+                            let _ = checkout.refresh().await;
+                        }
+                        if let Err(error) = reloaded {
+                            checkout.missed(&error);
+                        }
+                    }
                 }
             }
+        };
+        let checkout = self.clone();
+        let task = tokio::spawn(async move {
+            tokio::join!(following, checkout.retry_reads(failed));
         });
         Ok(Watching { task, limited, polled: false })
     }
 
-    /// Folder by folder: new folders get watched unless ignored, and new ignore rules change which are.
-    async fn follow_changes(&self, watcher: &mut FileWatcher, change: &Change) {
+    async fn reload_settings(&self) -> GitResult<()> {
+        self.attributes.forget();
+        self.reload_config().await
+    }
+
+    /// Says when the list can't be read, and reads it again until it can, since nothing else may happen on disk.
+    async fn retry_reads(&self, failed: impl Fn(Option<GitError>)) {
+        let mut unread = self.unread.subscribe();
+        while unread.wait_for(Option::is_some).await.is_ok() {
+            let mut wait = FIRST_RETRY;
+            loop {
+                let Some(error) = self.unread.borrow().clone() else { break };
+                failed(Some(error));
+                if timeout(wait, unread.wait_for(Option::is_none)).await.is_err() {
+                    let reloaded = self.reload_settings().await;
+                    let _ = self.refresh().await;
+                    if let Err(error) = reloaded {
+                        self.missed(&error);
+                    }
+                    wait = (wait * 2).min(LONGEST_RETRY);
+                }
+            }
+            failed(None);
+        }
+    }
+
+    /// Folder by folder: new folders get watched unless ignored, and new ignore rules change which are. Says whether
+    /// there may be folders that weren't watched until now.
+    async fn follow_changes(&self, watcher: &mut FileWatcher, change: &Change) -> bool {
+        let mut unseen = false;
         let rules_changed = match change {
             Change::Files(paths) => {
                 let new = watcher.new_folders(paths);
-                if !new.is_empty()
+                unseen = !new.is_empty();
+                if unseen
                     && let Ok(skipped) = self.ignored_folders(&new).await
                 {
                     watcher.follow(new, skipped).await;
@@ -446,6 +528,7 @@ impl Checkout {
         if rules_changed && let Ok(skipped) = self.ignored_folders(&[]).await {
             watcher.follow_again(skipped).await;
         }
+        unseen || rules_changed
     }
 }
 
@@ -607,6 +690,78 @@ mod tests {
         let mut snapshots = checkout.snapshots();
         let switched = snapshots.wait_for(|snapshot| snapshot.branch.name.as_deref() == Some("other"));
         tokio::time::timeout(Duration::from_secs(10), switched).await.unwrap().unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_switch_shows_once_and_edits_made_during_it_arent_lost() {
+        let repo = TestRepo::new().await;
+        repo.write("a.txt", "x");
+        repo.commit_all("first").await;
+        repo.git(&["switch", "--quiet", "--create", "other"]).await;
+        for number in 0..500 {
+            repo.write(&format!("folder-{}/{number}.txt", number % 20), "x");
+        }
+        repo.write(".gitignore", "*.log\n");
+        repo.commit_all("second").await;
+        repo.git(&["switch", "--quiet", "main"]).await;
+        // Git has written the files by then, and the watcher has told about them while the switch still runs.
+        repo.hook("post-checkout", "echo edited > a.txt\nsleep 2\n");
+        let checkout = open(&repo).await;
+        checkout.refresh().await.unwrap();
+        let _watching = checkout.watch(|error| panic!("{error:?}")).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        let before = *checkout.edits().borrow();
+        let mut snapshots = checkout.snapshots();
+        let switching = tokio::spawn({
+            let checkout = checkout.clone();
+            async move { checkout.switch_branch("other".into(), false).await }
+        });
+        // A refresh asked for meanwhile waits, so it can't show half a switch.
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        assert!(tokio::time::timeout(Duration::from_millis(200), checkout.refresh()).await.is_err());
+        switching.await.unwrap().unwrap();
+        assert_eq!(list(&checkout.snapshot()), [".M a.txt"]);
+        assert_eq!(checkout.snapshot().branch.name.as_deref(), Some("other"));
+        assert!(snapshots.has_changed().unwrap());
+        snapshots.mark_unchanged();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        if !FOLDER_BY_FOLDER {
+            assert_eq!(*checkout.edits().borrow(), before + 1, "the switch's own files must not be looked at again");
+        }
+        assert!(!snapshots.has_changed().unwrap());
+
+        // The new branch's ignore rules count, and edits in its folders show.
+        repo.write("folder-3/new.log", "x");
+        repo.write("folder-3/new.txt", "x");
+        until(&checkout, &[".M a.txt", ".? folder-3/new.txt"]).await;
+    }
+
+    /// The hook hides the repository's objects once the switch is done, which the watcher isn't told about.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_switch_whose_list_cant_be_read_still_counts_and_the_list_catches_up_by_itself() {
+        let repo = TestRepo::new().await;
+        repo.write("a.txt", "x");
+        repo.commit_all("first").await;
+        repo.git(&["branch", "other"]).await;
+        repo.hook("post-checkout", "mkdir .git/hidden && mv .git/objects/?? .git/hidden\n");
+        let checkout = open(&repo).await;
+        checkout.refresh().await.unwrap();
+        let (send, mut said) = tokio::sync::mpsc::unbounded_channel();
+        let _watching = checkout.watch(move |error| send.send(error.is_some()).unwrap()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        checkout.switch_branch("other".into(), false).await.unwrap();
+        assert_eq!(checkout.snapshot().branch.name.as_deref(), Some("main"), "the list can't have been read");
+        assert_eq!(said.recv().await, Some(true));
+
+        for folder in std::fs::read_dir(repo.dir().join(".git/hidden")).unwrap().flatten() {
+            std::fs::rename(folder.path(), repo.dir().join(".git/objects").join(folder.file_name())).unwrap();
+        }
+        let mut snapshots = checkout.snapshots();
+        let caught_up = snapshots.wait_for(|snapshot| snapshot.branch.name.as_deref() == Some("other"));
+        timeout(Duration::from_secs(15), caught_up).await.unwrap().unwrap();
+        while timeout(Duration::from_secs(5), said.recv()).await.expect("has to say that it works again").unwrap() {}
     }
 
     /// Needs `sudo sysctl fs.inotify.max_user_watches=100` first, and the old value put back after.

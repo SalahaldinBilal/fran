@@ -347,8 +347,8 @@ type Commands = {
   "git_discard": Command<{ checkout: string, paths: string[], stagedToo: boolean, withoutCopy: boolean }, { toUpdate: string[], withWork: string[] }>,
   "git_discarded_list": Command<{ checkout: string }, KeptWork[]>,
   "git_restore_discarded": Command<{ checkout: string, name: string, withoutCopy: boolean }>,
-  // Returns the new commit's id.
-  "git_commit": Command<{ checkout: string, options: CommitOptions }, string>,
+  // Returns the new commit's id. `printed` gets the last line git or a hook printed.
+  "git_commit": Command<{ checkout: string, options: CommitOptions, printed: Channel<string> }, string>,
   "git_last_message": Command<{ checkout: string }, string | null>,
   "git_branches": Command<{ checkout: string }, BranchInfo[]>,
   // These return the submodules the switch left behind their recorded commit, to update.

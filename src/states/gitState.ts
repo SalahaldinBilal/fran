@@ -11,6 +11,7 @@ import { GITHUB_HOST, RepositoryForge, forgeOf } from "@core/helpers/git/forge";
 import { branchNameFrom, branchNameProblem } from "@core/helpers/git/branchName";
 import { createClosedSections } from "@core/helpers/git/repositorySections";
 import { copyText } from "@core/helpers/clipboard";
+import { terminalToText } from "@core/helpers/terminalText";
 import { IS_WINDOWS, skipsConfirm } from "@core/helpers/platform";
 import { BranchInfo, ChangesOrder, ChangesView, SignatureCheck, CustomEditorDraft,CustomTerminalDraft, EditorList, FoundRepositories, TerminalList, PickedRows, CommitFileList, CommitFileRow, CommitSummary, GitEvent, HistoryQuery, HistoryRow, LineRange, ReflogEntry, RefComparison, GitOperation, GitSection, JoinHow, NewForgeRepo, OperationResult, PlanStep, BlockChoice, ConflictSide, ConflictView, KeptWork, RemoteProgress, RemotesInfo, NewTag, Repository, RepositoryChild, Speedups, WorktreeStart, StashInfo, StashRequest, StatusSummary, TagInfo } from "@core/types";
 import useWorkspaceState, { registerTabCloser } from "./workspaceState";
@@ -23,7 +24,8 @@ export type GitSelection = { section: GitSection, path: string };
 
 export type GitBusy =
   | { kind: "branch", label: string }
-  | { kind: "commit", label: string }
+  // `line` is the last one git or a hook printed.
+  | { kind: "commit", label: string, since: number, line: string | null }
   | { kind: "undo", label: string }
   | { kind: "operation", label: string }
   // Files leaving this section.
@@ -46,6 +48,11 @@ export type GitSyncing = {
 
 export function canStop(syncing: GitSyncing): boolean {
   return !syncing.stopping && !syncing.integrating;
+}
+
+// Switching, making or deleting one. The list is read again when it's done, so nothing else needs to ask meanwhile.
+function onBranches(tab: GitTab): boolean {
+  return tab.busy?.kind === "branch";
 }
 
 export type GitTab = {
@@ -2153,7 +2160,7 @@ function useGitStateInner() {
     const current = tab(tabId);
     const checkout = current?.checkout;
     const minutes = autoFetchMinutes(tabId);
-    if (!checkout || !minutes || !current.remotes?.default || current.syncing) return;
+    if (!checkout || !minutes || !current.remotes?.default || current.syncing || onBranches(current)) return;
     const last = Math.max(current.remotes.lastFetched ?? 0, autoFetchTried.get(checkout) ?? 0);
     if (Date.now() - last < minutes * 60_000) return;
     if (await safeInvoke("git_network_metered").catch(() => false)) return;
@@ -3015,9 +3022,14 @@ function useGitStateInner() {
       if (!made) return;
     }
     const message = draftMessage(current);
-    const done = await run(tabId, { kind: "commit", label: current.amend ? "Amending" : "Committing" }, checkout => safeInvoke("git_commit", {
+    const printed = new Channel<string>();
+    printed.onmessage = line => setTab(tabId, state => {
+      if (state.busy?.kind === "commit") state.busy.line = terminalToText(line).trim() || state.busy.line;
+    });
+    const done = await run(tabId, committing(current), checkout => safeInvoke("git_commit", {
       checkout,
       options: { message, amend: current.amend, signOff: false, skipHooks: false },
+      printed,
     }));
     if (done !== undefined) {
       setTab(tabId, state => {
@@ -3029,9 +3041,15 @@ function useGitStateInner() {
     }
   }
 
+  function committing(current: GitTab): GitBusy {
+    return { kind: "commit", label: current.amend ? "Amending" : "Committing", since: Date.now(), line: null };
+  }
+
   async function submoduleWorkSettled(tabId: string): Promise<boolean> {
-    const checkout = tab(tabId)?.checkout;
-    const found = checkout ? await safeInvoke("git_submodules_with_work", { checkout }).catch(() => []) : [];
+    const current = tab(tabId);
+    if (!current) return false;
+    const found = await run(tabId, committing(current), checkout => safeInvoke("git_submodules_with_work", { checkout }).catch(() => []));
+    if (!found) return false;
     if (found.length === 0) return true;
     const named = found.length === 1 ? found[0] : `${found.length} submodules`;
     const answer = await usePromptState.choose({
@@ -3433,7 +3451,7 @@ function useGitStateInner() {
 
   window.addEventListener("focus", () => {
     for (const current of Object.values(store.tabs)) {
-      if (current.watchLimited && current.checkout) void safeInvoke("git_refresh", { checkout: current.checkout }).catch(() => undefined);
+      if (current.watchLimited && current.checkout && !onBranches(current)) void safeInvoke("git_refresh", { checkout: current.checkout }).catch(() => undefined);
     }
   });
 
@@ -3471,7 +3489,7 @@ function useGitStateInner() {
   // A folder that sends no change events is read again while its tab is the one showing.
   setInterval(() => {
     const shown = store.tabs[workspace.store.activeGlobalTabId];
-    if (!shown?.watchPolled || !shown.checkout || document.visibilityState !== "visible") return;
+    if (!shown?.watchPolled || !shown.checkout || onBranches(shown) || document.visibilityState !== "visible") return;
     const tabId = shown.id;
     void safeInvoke("git_refresh", { checkout: shown.checkout }).then(() => {
       if (tab(tabId)?.refreshError) setTab(tabId, state => {

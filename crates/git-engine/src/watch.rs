@@ -36,7 +36,7 @@ pub enum Change {
 pub struct FileWatcher {
     // Watching stops when it's dropped.
     watcher: RecommendedWatcher,
-    events: mpsc::UnboundedReceiver<Seen>,
+    events: mpsc::UnboundedReceiver<(Instant, Seen)>,
     root: PathBuf,
     git_dirs: Vec<PathBuf>,
     /// The checkout's folders watched one by one.
@@ -127,7 +127,7 @@ impl FileWatcher {
         let sorter = Sorter { root: root.to_path_buf(), git_dirs: git_dirs.iter().map(|dir| dir.to_path_buf()).collect() };
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
             let mut seen = |seen| {
-                let _ = send.send(seen);
+                let _ = send.send((Instant::now(), seen));
             };
             match event {
                 Ok(event) => sorter.sort(&event, &mut seen),
@@ -243,16 +243,18 @@ impl FileWatcher {
         self.follow(vec![self.root.clone()], skipped).await;
     }
 
-    /// The next batch. None once the watcher is gone.
-    pub async fn next(&mut self, root: &Path) -> Option<Change> {
+    /// The next batch, and when the last of it happened. None once the watcher is gone.
+    pub async fn next(&mut self, root: &Path) -> Option<(Change, Instant)> {
         loop {
             let first = self.events.recv().await?;
+            let mut last = first.0;
             let latest = Instant::now() + LONGEST_BATCH;
             let mut files: BTreeMap<Vec<u8>, bool> = BTreeMap::new();
             let mut everything = false;
             let mut changed_settings = false;
             let mut next = Some(first);
-            while let Some(seen) = next {
+            while let Some((at, seen)) = next {
+                last = at;
                 match seen {
                     Seen::File(path, folders_matter) => *files.entry(path).or_default() |= folders_matter,
                     Seen::Git { settings } => {
@@ -268,11 +270,11 @@ impl FileWatcher {
                 next = timeout_at(wait, self.events.recv()).await.ok().flatten();
             }
             if everything || files.len() > MOST_PATHS {
-                return Some(Change::Everything { settings: changed_settings });
+                return Some((Change::Everything { settings: changed_settings }, last));
             }
             let paths: BTreeSet<Vec<u8>> = files.into_iter().filter(|(path, folders_matter)| *folders_matter || !crate::paths::absolute(root, path).is_dir()).map(|(path, _)| path).collect();
             if !paths.is_empty() {
-                return Some(Change::Files(paths));
+                return Some((Change::Files(paths), last));
             }
         }
     }

@@ -362,6 +362,7 @@ impl Checkout {
                 Ok((undone, Some(back)))
             }
             Step::Switch { from, to, created, remake } => {
+                let _switching = self.switching();
                 if self.head().await? != to {
                     return Err(moved("HEAD"));
                 }

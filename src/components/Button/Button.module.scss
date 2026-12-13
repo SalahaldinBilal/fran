@@ -86,6 +86,11 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%), var(--shadow-control);
   color: #fff;
 
+  // A spinner has the accent color, which can't be seen on this.
+  svg {
+    color: inherit;
+  }
+
   &:not(:disabled):hover {
     background-color: var(--accent-strong);
   }

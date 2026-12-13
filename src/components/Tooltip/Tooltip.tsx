@@ -50,7 +50,7 @@ export function tooltip(value: Accessor<TooltipValue>) {
   };
 }
 
-function cutsOff(element: HTMLElement): boolean {
+export function cutsOff(element: HTMLElement): boolean {
   return element.scrollWidth > element.clientWidth;
 }
 

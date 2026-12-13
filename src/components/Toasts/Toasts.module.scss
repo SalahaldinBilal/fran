@@ -40,6 +40,10 @@
 
   .Message {
     flex: 1;
+    // A hook can print a lot before it fails.
+    max-height: 40vh;
+    overflow-y: auto;
+    white-space: pre-line;
     word-break: break-word;
   }
 

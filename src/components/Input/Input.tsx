@@ -35,8 +35,9 @@ function Input(props: InputProps) {
 
   const canClear = createMemo(() => (props.clearable ?? false) && String(props.value) !== "" && !props.disabled && !props.readOnly);
 
+  // A dialog puts its content on the page only after this.
   onSettled(() => {
-    if (props.autofocus) input.focus();
+    if (props.autofocus) queueMicrotask(() => input.focus());
   });
 
   function clear() {

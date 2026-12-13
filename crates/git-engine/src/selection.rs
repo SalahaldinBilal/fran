@@ -229,8 +229,8 @@ impl Selection {
 }
 
 /// Commits what the selection holds: whole files as they are on disk, and for files with lines taken out, the last
-/// commit's version with only the other lines changed.
-pub async fn commit_selected(diffs: &Diffs, options: CommitOptions, selection: &Selection) -> GitResult<(Oid, Step)> {
+/// commit's version with only the other lines changed. `printed` gets each line git and its hooks print.
+pub async fn commit_selected(diffs: &Diffs, options: CommitOptions, selection: &Selection, printed: impl FnMut(&str) + Send + 'static) -> GitResult<(Oid, Step)> {
     let checkout = diffs.checkout().clone();
     let snapshot = checkout.snapshot();
     let mut picked = Picked::default();
@@ -272,7 +272,7 @@ pub async fn commit_selected(diffs: &Diffs, options: CommitOptions, selection: &
             picked.whole.push(original.to_vec());
         }
     }
-    checkout.commit(options, picked).await
+    checkout.commit_telling(options, picked, printed).await
 }
 
 #[cfg(test)]
@@ -316,7 +316,7 @@ mod tests {
         let mut four = Picks::default();
         four.add_new(3);
         assert_eq!(selection.set_lines(b"a.txt", diff.clone(), &four, false), Included::Some);
-        commit_selected(&diffs, message("second"), &selection).await.unwrap();
+        commit_selected(&diffs, message("second"), &selection, |_| {}).await.unwrap();
 
         assert_eq!(repo.git(&["show", "HEAD:a.txt"]).await, "one\ntwo changed\nthree\n");
         assert_eq!(repo.git(&["show", "HEAD:new/file.txt"]).await, "new\n");
@@ -366,7 +366,7 @@ mod tests {
 
         // Lines added above move them down, and a commit made before the diff is opened again takes the same lines.
         repo.write("a.txt", "zero\none\ndebug\nthree\nfive\nlog\n");
-        commit_selected(&diffs, message("second"), &selection).await.unwrap();
+        commit_selected(&diffs, message("second"), &selection, |_| {}).await.unwrap();
         assert_eq!(repo.git(&["show", "HEAD:a.txt"]).await, "zero\none\nthree\nfive\n");
         selection.committed();
 
@@ -380,7 +380,7 @@ mod tests {
         assert_eq!(selection.off_lines(b"a.txt", &diff_of(&diffs, "a.txt").await), (new_lines(&[3]), false));
         // An edited one is in again, and a commit that hasn't seen that is refused.
         repo.write("a.txt", "one\nthree\nfive\nlog more\n");
-        let error = commit_selected(&diffs, message("third"), &selection).await.unwrap_err();
+        let error = commit_selected(&diffs, message("third"), &selection, |_| {}).await.unwrap_err();
         assert!(error.message.contains("was edited since"), "{}", error.message);
         assert_eq!(selection.off_lines(b"a.txt", &diff_of(&diffs, "a.txt").await), (Picks::default(), true));
         assert_eq!(selection.included(b"a.txt"), Included::All);
@@ -426,11 +426,11 @@ mod tests {
         checkout.refresh().await.unwrap();
         let diffs = Diffs::new(checkout.clone());
 
-        let error = commit_selected(&diffs, message("merge"), &Selection::default()).await.unwrap_err();
+        let error = commit_selected(&diffs, message("merge"), &Selection::default(), |_| {}).await.unwrap_err();
         assert!(error.message.contains("conflict markers"), "{}", error.message);
         repo.write("a.txt", "both\n");
         checkout.refresh().await.unwrap();
-        commit_selected(&diffs, message("merge"), &Selection::default()).await.unwrap();
+        commit_selected(&diffs, message("merge"), &Selection::default(), |_| {}).await.unwrap();
         assert_eq!(repo.git(&["show", "HEAD:a.txt"]).await, "both\n");
         assert_eq!(repo.git(&["show", "-s", "--format=%P", "HEAD"]).await.split_whitespace().count(), 2);
         assert!(checkout.snapshot().is_empty());

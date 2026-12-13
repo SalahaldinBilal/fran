@@ -71,9 +71,10 @@
   width: var(--git-side-width);
 }
 
+// A fixed width, here and on the sync button, so nothing next to them moves when their text changes.
 .BranchPicker {
+  width: 260px;
   min-width: 220px;
-  max-width: 340px;
 }
 
 // Two buttons in one: the action, and a menu with the others.
@@ -81,7 +82,7 @@
   position: relative;
   flex-shrink: 0;
   gap: 0;
-  max-width: 320px;
+  width: 240px;
   padding: 0;
   cursor: default;
 
@@ -195,14 +196,11 @@
   color: var(--text-faint);
 }
 
-// Room for the pull and push counts together, kept even while they're hidden, so they never widen the button or crowd the text.
 .SyncCounts {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  justify-content: flex-end;
   gap: 4px;
-  min-width: 70px;
 }
 
 .Count {
@@ -1666,6 +1664,14 @@
   &::placeholder {
     color: var(--text-faint);
   }
+}
+
+.CommitPrinted {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .AmendRow {

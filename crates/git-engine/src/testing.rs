@@ -71,6 +71,13 @@ impl TestRepo {
         std::fs::remove_file(self.dir.join(path)).unwrap();
     }
 
+    /// A hook that runs `script` with `sh`.
+    pub fn hook(&self, name: &str, script: &str) {
+        let path = format!(".git/hooks/{name}");
+        self.write(&path, &format!("#!/bin/sh\n{script}"));
+        crate::fs::set_mode(self.dir.join(path), 0o755).unwrap();
+    }
+
     pub async fn commit_all(&self, message: &str) {
         self.git(&["add", "--all"]).await;
         self.git(&["commit", "--quiet", "--message", message]).await;

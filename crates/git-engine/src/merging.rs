@@ -210,6 +210,7 @@ impl Checkout {
             checkout.refuse_while_going()?;
             let mut steps = Vec::new();
             if let Some(branch) = &onto {
+                let _switching = checkout.switching();
                 let from = checkout.head().await?;
                 if from != (Head::Branch { name: branch.clone() }) {
                     checkout.command().args(["switch", "--quiet", "--no-guess"]).arg(branch).run().await?;
