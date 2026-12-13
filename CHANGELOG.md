@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - "New branch" is next to the search in the branch list.
 - A submodule's change lists its commits with their authors, and picking one shows only that commit's files. File names are no longer cut off by long folders, and clicking a commit id copies it.
 - Opening a repository from Home while a tab only has one of its submodules open makes a new tab.
+- With no local changes, Changes shows places to go next: the last commit, the branch's pull request and its checks, the newest stash made on it, recent branches, and your editor, terminal, file manager and the repository's page on GitHub. "Open a pull request" comes first for a pushed branch that has none.
 - Long lines wrap in diffs. The button above a diff turns it off for all of them and is remembered, also in Settings > Git.
 
 ### Fixed

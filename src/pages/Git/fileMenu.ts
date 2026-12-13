@@ -2,9 +2,10 @@ import { ClipboardCopy, CodeXml, Copy, ExternalLink, FileClock, FolderOpen, Scan
 import useGitState from "@core/states/gitState";
 import { copyText } from "@core/helpers/clipboard";
 import { IS_MAC, IS_WINDOWS } from "@core/helpers/platform";
-import { MenuItem } from "@core/states/contextMenuState";
+import { MenuAction, MenuItem } from "@core/states/contextMenuState";
 import { sshFolder } from "@core/helpers/git/sshFolder";
 
+export const fileManagerName = IS_WINDOWS ? "Explorer" : IS_MAC ? "Finder" : "File manager";
 export const revealLabel = IS_WINDOWS ? "Show in Explorer" : IS_MAC ? "Show in Finder" : "Show in the file manager";
 
 function onHost(tabId: string): boolean {
@@ -22,7 +23,7 @@ export function editorMenuItem(tabId: string, path: string, line?: number): Menu
 }
 
 // "Open in Zed" for a folder of the open checkout, or with `repositoryId` and no tab the repository's own folder.
-export function folderEditorMenuItem(target: { tabId: string, path: string } | { repositoryId: string }): MenuItem {
+export function folderEditorMenuItem(target: { tabId: string, path: string } | { repositoryId: string }): MenuAction {
   const git = useGitState;
   const repositoryId = "repositoryId" in target ? target.repositoryId : git.tab(target.tabId)?.repositoryId ?? null;
   if (sshFolder(git.repository(repositoryId)?.path)) return { label: "Open in an editor", icon: CodeXml, hint: "On an SSH host", disabled: true, onSelect: () => undefined };

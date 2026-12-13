@@ -6,18 +6,36 @@ import useToastState from "@core/states/toastState";
 import { safeInvoke } from "@core/helpers/safeInvoke";
 import { RepositoryForge, forgeOf } from "@core/helpers/git/forge";
 import { groupKey, itemKey } from "@core/states/syncState";
-import { MenuItem } from "@core/states/contextMenuState";
+import { MenuAction, MenuItem } from "@core/states/contextMenuState";
 import { copyText } from "@core/helpers/clipboard";
 import { groupSyncMenu, syncMenu } from "@core/helpers/syncTargets";
 import { sshFolder } from "@core/helpers/git/sshFolder";
-import { folderEditorMenuItem, revealLabel } from "./fileMenu";
+import { fileManagerName, folderEditorMenuItem, revealLabel } from "./fileMenu";
+
+type OpenInItem = MenuAction & { program: string };
 
 // "Open in Windows Terminal", or a disabled item saying none was found.
-export function terminalMenuItem(repositoryId: string, tabId: string | null): MenuItem {
+export function terminalMenuItem(repositoryId: string, tabId: string | null): MenuAction {
   const git = useGitState;
   const terminal = git.terminalFor(repositoryId);
   if (!terminal) return { label: "Open in a terminal", icon: SquareTerminal, hint: "None found", disabled: true, onSelect: () => undefined };
   return { label: `Open in ${terminal.name}`, icon: SquareTerminal, onSelect: () => void git.openTerminal(repositoryId, tabId) };
+}
+
+// The programs that open the repository's folder, or with `tabId` the one that tab has open. Only Fran's own terminal
+// opens one on an SSH host. `program` is its name alone.
+export function openInItems(repositoryId: string, tabId: string | null): OpenInItem[] {
+  const git = useGitState;
+  if (sshFolder(git.repository(repositoryId)?.path)) return [{ program: "Terminal", label: "Open in a terminal", icon: SquareTerminal, onSelect: () => void git.openTerminal(repositoryId, tabId) }];
+  return [
+    { program: git.editorFor(repositoryId)?.name ?? "Editor", ...folderEditorMenuItem(tabId ? { tabId, path: "" } : { repositoryId }) },
+    { program: git.terminalFor(repositoryId)?.name ?? "Terminal", ...terminalMenuItem(repositoryId, tabId) },
+    { program: fileManagerName, label: revealLabel, icon: FolderOpen, onSelect: () => void git.revealFolder(repositoryId, tabId) },
+  ];
+}
+
+export function viewOnlineItem(online: RepositoryForge): OpenInItem {
+  return { program: online.label, label: `View on ${online.label}`, icon: ExternalLink, onSelect: () => void safeInvoke("open_link", { url: online.webUrl }).catch(useToastState.pushError) };
 }
 
 // A repository's menu, on the repository button and on its row in the picker. With `tabId` the folder actions use the
@@ -34,16 +52,7 @@ export function repositoryMenuItems(repositoryId: string, tabId: string | null, 
   const items: MenuItem[] = repository.path ? [] : placeItems(repositoryId, tabId, closePicker);
   if (repository.path) {
     items.push({ label: "Open in a new tab", icon: SquarePlus, onSelect: () => { closePicker(); void git.openInNewTab(repositoryId); } }, { separator: true });
-  }
-  if (repository.path && sshFolder(repository.path)) {
-    items.push({ label: "Open in a terminal", icon: SquareTerminal, onSelect: () => void git.openTerminal(repositoryId, here ? tabId : null) }, { separator: true });
-  } else if (repository.path) {
-    items.push(
-      here && tabId ? folderEditorMenuItem({ tabId, path: "" }) : folderEditorMenuItem({ repositoryId }),
-      terminalMenuItem(repositoryId, here ? tabId : null),
-      { label: revealLabel, icon: FolderOpen, onSelect: () => void git.revealFolder(repositoryId, here ? tabId : null) },
-      { separator: true },
-    );
+    items.push(...openInItems(repositoryId, here ? tabId : null), { separator: true });
   }
   items.push({ label: "Copy name", icon: ClipboardCopy, onSelect: () => void copyText(repository.name) });
   if (folder) items.push({ label: "Copy folder path", icon: Copy, onSelect: () => void copyText(sshFolder(folder)?.folder ?? folder) });
@@ -66,7 +75,7 @@ export function repositoryMenuItems(repositoryId: string, tabId: string | null, 
   const openTab = here ? tabId : null;
   const online = openTab ? git.forgeOfTab(openTab) : forgeOf(repository, forge.accounts());
   if (online) {
-    items.push({ label: `View on ${online.label}`, icon: ExternalLink, onSelect: () => void safeInvoke("open_link", { url: online.webUrl }).catch(useToastState.pushError) });
+    items.push(viewOnlineItem(online));
     const signedIn = forge.accounts().some(account => account.host === online.host && !forge.signedOut(account.id));
     if (repository.path && signedIn) {
       items.push({ label: `Fork on ${online.label}`, icon: GitFork, onSelect: () => { closePicker(); void forkRepository(repositoryId, openTab, online); } });

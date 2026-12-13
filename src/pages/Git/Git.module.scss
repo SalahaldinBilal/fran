@@ -17,6 +17,112 @@
   min-height: 0;
 }
 
+// Centered while it fits, and scrolls from its top when it doesn't.
+.NoChanges {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.NoChangesBody {
+  width: 100%;
+  max-width: 480px;
+  margin: auto;
+  padding: 20px;
+  animation: bar-in var(--duration) var(--ease);
+}
+
+.NextTitle {
+  margin: 16px 2px 6px;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  font-weight: 600;
+}
+
+.NextRows {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+}
+
+.NextRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 50px;
+  padding-right: 12px;
+  transition: var(--transition-colors);
+
+  & + & {
+    border-top: 1px solid var(--border);
+  }
+
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+
+  > button:first-child {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    height: 100%;
+    padding: 0 0 0 12px;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+    }
+  }
+}
+
+.NextArrow {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  transition: var(--transition-colors);
+
+  .NextRow:hover & {
+    color: var(--text-strong);
+  }
+}
+
+.OpenIn {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+
+  > button {
+    justify-content: flex-start;
+    gap: 10px;
+    min-width: 0;
+    height: 38px;
+
+    &:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+
+    > svg {
+      color: var(--accent-strong);
+    }
+
+    > span {
+      overflow: hidden;
+      line-height: 1.4;
+      text-overflow: ellipsis;
+    }
+  }
+}
+
 .Spacer {
   flex: 1;
 }

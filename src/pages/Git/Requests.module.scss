@@ -60,7 +60,10 @@
 
 .ChecksMark {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
+  gap: 5px;
+  font-size: var(--font-xs);
 
   &.passed {
     color: var(--success);

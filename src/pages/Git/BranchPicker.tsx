@@ -40,11 +40,6 @@ function BranchPicker(props: { tabId: string }) {
   // The open change request of the checked out branch.
   const branchRequest = createMemo(() => (info() && branch()?.name ? requests.forBranch(props.tabId) ?? null : null));
 
-  function showRequest(number: number) {
-    git.setView(props.tabId, "requests");
-    void requests.select(props.tabId, number);
-  }
-
   // What the forge has for the current branch: its change request, or a new one once it's pushed.
   function forgeItems(name: string): MenuItem[] {
     const forge = info();
@@ -58,7 +53,7 @@ function BranchPicker(props: { tabId: string }) {
     const found = branchRequest();
     if (found) {
       items.push(
-        { label: `Show ${module.changeWord} ${module.numberPrefix}${found.number}`, icon: GitPullRequest, onSelect: () => showRequest(found.number) },
+        { label: `Show ${module.changeWord} ${module.numberPrefix}${found.number}`, icon: GitPullRequest, onSelect: () => void requests.showIn(props.tabId, found.number) },
         { label: `View ${module.changeWord} on ${module.label}`, icon: ExternalLink, onSelect: () => void safeInvoke("open_link", { url: found.webUrl }) },
       );
     } else if (upstream) {
@@ -225,7 +220,7 @@ function BranchPicker(props: { tabId: string }) {
               ref={tooltip(() => `${words()?.changeWord ?? ""} ${words()?.numberPrefix ?? ""}${found().number}: ${found().title}`)}
               onClick={event => {
                 event.stopPropagation();
-                showRequest(found().number);
+                void requests.showIn(props.tabId, found().number);
               }}
             >
               <GitPullRequest size={12} />

@@ -637,14 +637,19 @@ function useChangeRequestStateInner() {
     setCreateFor(null);
   }
 
+  // Opens a change request of the repository the tab shows.
+  function showIn(tabId: string, number: number) {
+    git.setView(tabId, "requests");
+    return select(tabId, number);
+  }
+
   // Opens a change request from a notification or a link: its repository's tab, the view, and the change request.
   async function show(repositoryId: string, number: number) {
     const tabId = await git.openGit(repositoryId);
     if (git.placeOf(tabId) !== repositoryId) return;
     await ensure(tabId);
-    git.setView(tabId, "requests");
     if (!tab(tabId)?.list) void loadList(tabId);
-    await select(tabId, number);
+    await showIn(tabId, number);
   }
 
   function reasonsShown(): NotificationReason[] {
@@ -745,6 +750,7 @@ function useChangeRequestStateInner() {
     removeReviewer,
     upstreamOf,
     forBranch,
+    showIn,
     createFor,
     openCreate,
     closeCreate,

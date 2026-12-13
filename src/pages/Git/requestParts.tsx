@@ -31,14 +31,16 @@ export function StatePill(props: { state: ChangeState }) {
 
 const CHECKS_TIPS: Record<ChecksState, string> = { passed: "Checks passed", failed: "Checks failed", pending: "Checks running" };
 
-export function ChecksMark(props: { checks: ChecksState }) {
+// `named` writes out what's in the tooltip otherwise.
+export function ChecksMark(props: { checks: ChecksState, named?: boolean }) {
   return (
-    <span class={[styles.ChecksMark, styles[props.checks]]} ref={tooltip(() => CHECKS_TIPS[props.checks])}>
+    <span class={[styles.ChecksMark, styles[props.checks]]} ref={tooltip(() => (props.named ? undefined : CHECKS_TIPS[props.checks]))}>
       <Switch>
         <Match when={props.checks === "passed"}><CircleCheck size={14} /></Match>
         <Match when={props.checks === "failed"}><CircleX size={14} /></Match>
         <Match when={props.checks === "pending"}><CircleDashed size={14} /></Match>
       </Switch>
+      <Show when={props.named}>{CHECKS_TIPS[props.checks]}</Show>
     </span>
   );
 }
