@@ -14,7 +14,7 @@ use super::http::Kept;
 use super::{BranchAccess, Forge, ForgeKind, ForgeRepo, ForgeUser, Issue, NewRepo, RepoRef, SigningKeyAdded, account_for, host_of, kind_of, repo_ref};
 use crate::error::{AppError, AppResult};
 use crate::git::manager::GitManager;
-use crate::git::settings::{changing_config, repository_checkout};
+use crate::git::settings::repository_checkout;
 use crate::git_store::{ConnectThrough, GitLocalStore, Repository, RepositoryStore, note_remotes};
 use crate::ssh_store::SshStore;
 use crate::vault::Vault;
@@ -29,6 +29,8 @@ struct Pending {
 }
 
 pub struct Forges {
+    /// Finds the repository the commands are asked about, which can be an open submodule.
+    pub(super) manager: Arc<GitManager>,
     kept: Arc<Kept>,
     avatars: Avatars,
     pending: Mutex<HashMap<String, Pending>>,
@@ -38,8 +40,9 @@ pub struct Forges {
 }
 
 impl Forges {
-    pub fn new(cache: PathBuf) -> AppResult<Self> {
+    pub fn new(cache: PathBuf, manager: Arc<GitManager>) -> AppResult<Self> {
         Ok(Self {
+            manager,
             kept: Arc::new(Kept::default()),
             avatars: Avatars::new(cache.join("avatars"))?,
             pending: Mutex::new(HashMap::new()),
@@ -334,12 +337,8 @@ pub fn change_target_of(file: &AccountsFile, repository: &Repository) -> Option<
     target_of(file, &ordered)
 }
 
-pub(super) fn saved(repositories: &RepositoryStore, id: &str) -> AppResult<Repository> {
-    repositories.read(|file| file.repositories.iter().find(|repository| repository.id == id).cloned())?.ok_or_else(|| AppError::not_found("This repository is gone"))
-}
-
-fn target(accounts: &AccountStore, repositories: &RepositoryStore, id: &str) -> AppResult<Option<Target>> {
-    let repository = saved(repositories, id)?;
+fn target(forges: &Forges, accounts: &AccountStore, repositories: &RepositoryStore, place: &str) -> AppResult<Option<Target>> {
+    let repository = forges.manager.repository_at(repositories, place)?;
     accounts.read(|file| target_of(file, &repository))
 }
 
@@ -357,8 +356,8 @@ pub struct ForgeInfo {
 }
 
 #[tauri::command]
-pub async fn forge_info(accounts: State<'_, Arc<AccountStore>>, repositories: State<'_, Arc<RepositoryStore>>, repository: String) -> AppResult<Option<ForgeInfo>> {
-    Ok(target(&accounts, &repositories, &repository)?.map(|target| {
+pub async fn forge_info(forges: State<'_, Arc<Forges>>, accounts: State<'_, Arc<AccountStore>>, repositories: State<'_, Arc<RepositoryStore>>, repository: String) -> AppResult<Option<ForgeInfo>> {
+    Ok(target(&forges, &accounts, &repositories, &repository)?.map(|target| {
         let web_url = format!("{}/{}/{}", Endpoints::for_host(&target.host).web, target.repo.owner, target.repo.name);
         ForgeInfo { kind: target.kind, host: target.host, owner: target.repo.owner, name: target.repo.name, remote: target.remote, account: target.account.map(|account| account.id), web_url }
     }))
@@ -372,7 +371,7 @@ pub async fn forge_issues(
     vault: State<'_, Arc<Vault>>,
     repository: String,
 ) -> AppResult<Vec<Issue>> {
-    let Some(target) = target(&accounts, &repositories, &repository)? else {
+    let Some(target) = target(&forges, &accounts, &repositories, &repository)? else {
         return Ok(Vec::new());
     };
     forges.forge(target.kind, &target.host, target.account.as_ref(), &vault)?.issues(&target.repo).await
@@ -386,7 +385,7 @@ pub async fn forge_people(
     vault: State<'_, Arc<Vault>>,
     repository: String,
 ) -> AppResult<Vec<ForgeUser>> {
-    let Some(target) = target(&accounts, &repositories, &repository)? else {
+    let Some(target) = target(&forges, &accounts, &repositories, &repository)? else {
         return Ok(Vec::new());
     };
     forges.forge(target.kind, &target.host, target.account.as_ref(), &vault)?.people(&target.repo).await
@@ -402,7 +401,7 @@ pub async fn forge_branch_access(
     repository: String,
     branch: String,
 ) -> AppResult<Option<BranchAccess>> {
-    let Some(target) = target(&accounts, &repositories, &repository)? else {
+    let Some(target) = target(&forges, &accounts, &repositories, &repository)? else {
         return Ok(None);
     };
     let Some(account) = target.account.as_ref() else {
@@ -419,7 +418,7 @@ pub async fn forge_avatar(forges: State<'_, Arc<Forges>>, accounts: State<'_, Ar
     if email.is_empty() || !email.contains('@') {
         return Ok(None);
     }
-    let on_github = target(&accounts, &repositories, &repository)?.is_some_and(|target| target.host == github::PUBLIC_HOST);
+    let on_github = target(&forges, &accounts, &repositories, &repository)?.is_some_and(|target| target.host == github::PUBLIC_HOST);
     if !on_github {
         return Ok(None);
     }
@@ -427,7 +426,7 @@ pub async fn forge_avatar(forges: State<'_, Arc<Forges>>, accounts: State<'_, Ar
 }
 
 /// Forks the repository's remote into the account, makes the fork `origin` and the original `upstream`, and has the
-/// current branch push to the fork.
+/// current branch push to the fork. `checkout` is the tab's, whose branch that is, and has to be open for a submodule.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn forge_fork(
@@ -438,11 +437,25 @@ pub async fn forge_fork(
     local: State<'_, Arc<GitLocalStore>>,
     vault: State<'_, Arc<Vault>>,
     repository: String,
+    checkout: Option<String>,
 ) -> AppResult<ForgeRepo> {
-    let target = target(&accounts, &repositories, &repository)?.ok_or_else(|| AppError::general("This repository's remote isn't on a forge Fran knows"))?;
+    let target = target(&forges, &accounts, &repositories, &repository)?.ok_or_else(|| AppError::general("This repository's remote isn't on a forge Fran knows"))?;
     let account = target.account.clone().ok_or_else(|| AppError::general(format!("Sign in to {} first", target.host)))?;
+    let checkout = match checkout {
+        Some(id) => {
+            let repo = manager.get(&id)?;
+            if repo.place != repository {
+                return Err(AppError::general("The tab has another repository open now"));
+            }
+            repo.checkout().clone()
+        }
+        None => {
+            let checkout = repository_checkout(&manager, &local, &repository).await?;
+            checkout.refresh().await?;
+            checkout
+        }
+    };
     let fork = forges.forge(target.kind, &target.host, Some(&account), &vault)?.fork(&target.repo).await?;
-    let checkout = repository_checkout(&manager, &local, &repository).await?;
     let remotes = checkout.remotes();
     let taken = |name: &str| target.remote != name && remotes.iter().any(|remote| remote.name == name);
     if taken("upstream") || taken("origin") {
@@ -450,16 +463,21 @@ pub async fn forge_fork(
     }
     let ssh = target.url.contains('@') && !target.url.to_ascii_lowercase().starts_with("http");
     let fork_url = if ssh && !fork.ssh_url.is_empty() { fork.ssh_url.clone() } else { fork.clone_url.clone() };
-    let from = target.remote.clone();
-    if from != "upstream" {
-        changing_config(&manager, &local, &repository, |checkout| async move { checkout.rename_remote(&from, "upstream").await }).await?;
+    let branch = checkout.snapshot().branch.name.clone();
+    let changed = async {
+        if target.remote != "upstream" {
+            checkout.rename_remote(&target.remote, "upstream").await?;
+        }
+        checkout.add_remote("origin", &fork_url).await?;
+        match &branch {
+            Some(branch) => checkout.follow_remote(branch, "origin").await,
+            None => Ok(()),
+        }
     }
-    let url = fork_url.clone();
-    changing_config(&manager, &local, &repository, |checkout| async move { checkout.add_remote("origin", &url).await }).await?;
-    if let Some(branch) = checkout.snapshot().branch.name.clone() {
-        changing_config(&manager, &local, &repository, |checkout| async move { checkout.follow_remote(&branch, "origin").await }).await?;
-    }
-    note_remotes(&repositories, &repository, &*repository_checkout(&manager, &local, &repository).await?)?;
+    .await;
+    manager.config_changed(checkout.common_dir()).await;
+    changed?;
+    note_remotes(&repositories, &repository, &checkout)?;
     Ok(fork)
 }
 

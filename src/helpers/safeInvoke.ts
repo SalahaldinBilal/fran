@@ -279,7 +279,8 @@ type Commands = {
   "forge_branch_access": Command<{ repository: string, branch: string }, BranchAccess | null>,
   // A data address, null when there's no picture.
   "forge_avatar": Command<{ repository: string, email: string }, string | null>,
-  "forge_fork": Command<{ repository: string }, ForgeRepo>,
+  // `checkout` is the tab's, null for a repository forked from a list.
+  "forge_fork": Command<{ repository: string, checkout: string | null }, ForgeRepo>,
   "forge_changes_info": Command<{ repository: string }, ChangesInfo | null>,  "forge_change_requests": Command<{ repository: string, filter: ChangeFilter, text: string }, ChangeRequest[]>,
   "forge_change_request_for_branch": Command<{ repository: string, remote: string, branch: string }, ChangeRequest | null>,
   "forge_change_request": Command<{ repository: string, number: number }, ChangeRequestDetail>,

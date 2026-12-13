@@ -86,7 +86,7 @@ function StashPane(props: { tabId: string }) {
                           onContextMenu={event => {
                             git.selectStashFile(props.tabId, path());
                             useContextMenuState.openContextMenu(event, [
-                              { label: "Apply this file", icon: FileInput, onSelect: () => void git.applyStashFiles(props.tabId, shown().id, [path()]) },
+                              { label: "Apply this file", icon: FileInput, onSelect: () => void git.applyStashFiles(props.tabId, shown(), [path()]) },
                               { separator: true },
                               ...fileMenuItems(props.tabId, path(), file()?.status === "D" ? false : shown().id),
                             ]);

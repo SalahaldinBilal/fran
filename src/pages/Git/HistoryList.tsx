@@ -478,7 +478,7 @@ function HistoryList(props: { tabId: string }) {
                 <Show when={graph()}>
                   {shown => <CommitGraph graph={shown()} lanes={lanes()} height={ROW_HEIGHT} merge={merge()} />}
                 </Show>
-                <AuthorBadge name={author()} email={commit()?.email ?? ""} repository={tab()?.repositoryId ?? null} />
+                <AuthorBadge name={author()} email={commit()?.email ?? ""} repository={git.placeOf(props.tabId)} />
                 <span class={styles.CommitText}>
                   <span class={styles.CommitLine}>
                     <span ref={fullTextTooltip(subject)} class={styles.CommitSubject}>

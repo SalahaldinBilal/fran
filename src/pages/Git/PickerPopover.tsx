@@ -39,7 +39,7 @@ export type PickerGroup = { title: string, kind?: string | null, items: PickerIt
 
 type Closable = { key: string, open: boolean, toggle: () => void };
 
-export type PickerAction = { label: string, icon: LucideIcon, onSelect: () => void };
+export type PickerAction = { label: string, icon: LucideIcon, disabled?: boolean, onSelect: () => void };
 
 export type PickerPopoverProps = {
   anchor: HTMLElement,
@@ -170,7 +170,8 @@ function PickerPopover(props: PickerPopoverProps) {
   function moveHighlight(step: number) {
     const count = itemRows().length;
     if (count === 0) return;
-    const next = (highlight() + step + count) % count;
+    // With no row marked, up starts from the last one.
+    const next = (Math.max(highlight(), step < 0 ? 0 : -1) + step + count) % count;
     setHighlight(next);
     scroll()?.revealSpan(itemRows()[next] * rowHeight, rowHeight);
   }
@@ -327,18 +328,19 @@ function PickerPopover(props: PickerPopoverProps) {
           </div>
         </Show>
         <Show when={(props.actions ?? []).length > 0}>
-          <div class={styles.Actions}>
+          <div class={styles.Actions} onMouseEnter={() => setHighlight(-1)}>
             {(props.actions ?? []).map(action => (
               <button
                 type="button"
                 class={styles.Action}
+                disabled={action.disabled}
                 onClick={() => {
                   props.onClose();
                   action.onSelect();
                 }}
               >
                 <Dynamic component={action.icon} size={14} />
-                {action.label}
+                <span ref={fullTextTooltip(() => action.label)} class={styles.Label}>{action.label}</span>
               </button>
             ))}
           </div>

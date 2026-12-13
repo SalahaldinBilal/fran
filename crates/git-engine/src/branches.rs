@@ -1,5 +1,6 @@
 //! Local and remote branches: listing, switching, making, renaming and deleting them.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -17,6 +18,8 @@ pub struct BranchInfo {
     /// The short name of what it follows, like `origin/main`.
     pub upstream: Option<String>,
     pub current: bool,
+    /// A remote's default branch, or the local one of that name.
+    pub is_default: bool,
     pub commit: String,
     /// Seconds since 1970.
     pub committed_at: i64,
@@ -62,8 +65,16 @@ impl Checkout {
         const FORMAT: &str = "%(refname)%00%(objectname)%00%(upstream)%00%(symref)%00%(committerdate:unix)%00%(subject)";
         let current = self.snapshot().branch.name.clone();
         let output = self.command().args(["for-each-ref", "--format", FORMAT, "refs/heads", "refs/remotes"]).background().run().await?;
-        let refs = output.stdout.split(|byte| *byte == b'\n').filter_map(parse_branch_ref);
+        let refs: Vec<FoundRef> = output.stdout.split(|byte| *byte == b'\n').filter_map(parse_branch_ref).collect();
+        // `origin/HEAD` points at the default branch of origin. Both as `origin/main` and as `main`.
+        let defaults: HashSet<String> = refs
+            .iter()
+            .filter_map(|found| Some((found.name.strip_prefix("refs/remotes/")?.strip_suffix("HEAD")?, found.symbolic.as_deref()?.strip_prefix("refs/remotes/")?)))
+            .flat_map(|(remote, target)| [Some(target.to_string()), target.strip_prefix(remote).map(str::to_string)])
+            .flatten()
+            .collect();
         let mut branches: Vec<BranchInfo> = refs
+            .into_iter()
             .filter(|found| found.symbolic.is_none())
             .filter_map(|found| {
                 let (name, remote) = match (found.name.strip_prefix("refs/heads/"), found.name.strip_prefix("refs/remotes/")) {
@@ -74,6 +85,7 @@ impl Checkout {
                 let upstream = found.upstream.as_deref().map(|upstream| upstream.strip_prefix("refs/remotes/").or_else(|| upstream.strip_prefix("refs/heads/")).unwrap_or(upstream).to_string());
                 Some(BranchInfo {
                     current: !remote && current.as_deref() == Some(name.as_str()),
+                    is_default: defaults.contains(&name),
                     name,
                     remote,
                     upstream,
@@ -244,5 +256,25 @@ mod tests {
         checkout.switch_branch("origin/feature".into(), true).await.unwrap();
         let local = checkout.branches().await.unwrap().into_iter().find(|branch| branch.name == "feature").unwrap();
         assert_eq!((local.current, local.upstream.as_deref()), (true, Some("origin/feature")));
+    }
+
+    #[tokio::test]
+    async fn the_default_branch_is_the_remotes_and_not_a_branch_that_only_follows_it() {
+        let origin = TestRepo::new().await;
+        origin.write("a.txt", "a\n");
+        origin.commit_all("first").await;
+        origin.git(&["switch", "--quiet", "-c", "team/develop"]).await;
+        let repo = TestRepo::new().await;
+        repo.git(&["remote", "add", "origin", &origin.dir().to_string_lossy()]).await;
+        repo.git(&["fetch", "--quiet", "origin"]).await;
+        repo.git(&["remote", "set-head", "origin", "--auto"]).await;
+        repo.git(&["switch", "--quiet", "-c", "main", "--track", "origin/main"]).await;
+        repo.git(&["branch", "--quiet", "team/develop", "origin/team/develop"]).await;
+        repo.git(&["branch", "--quiet", "--track", "fix", "origin/team/develop"]).await;
+        let checkout = Checkout::open(repo.program(), repo.dir()).await.unwrap();
+        checkout.refresh().await.unwrap();
+
+        let defaults: Vec<String> = checkout.branches().await.unwrap().into_iter().filter(|branch| branch.is_default).map(|branch| branch.name).collect();
+        assert_eq!(defaults, ["team/develop", "origin/team/develop"]);
     }
 }

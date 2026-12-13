@@ -265,10 +265,11 @@ function TextPrompt() {
 
   const secret = createMemo(() => textRequest()?.secret ?? false);
   const multiline = createMemo(() => textRequest()?.multiline ?? false);
+  const checked = createMemo(() => textRequest()?.check?.(value()) ?? null);
+  const ready = createMemo(() => value().trim() !== "" && !checked()?.problem);
 
   function submit() {
-    const trimmed = value().trim();
-    if (trimmed) textRequest()?.resolve(secret() || multiline() ? value() : trimmed);
+    if (ready()) textRequest()?.resolve(checked()?.value ?? (secret() || multiline() ? value() : value().trim()));
   }
 
   return (
@@ -280,7 +281,7 @@ function TextPrompt() {
       footer={
         <>
           <Button variant="subtle" onClick={() => textRequest()?.resolve(null)}>Cancel</Button>
-          <Button variant="primary" onClick={submit} disabled={!value().trim()}>
+          <Button variant="primary" onClick={submit} disabled={!ready()}>
             {textRequest()?.confirmLabel}
           </Button>
         </>
@@ -296,7 +297,7 @@ function TextPrompt() {
               submit();
             }}
           >
-            <Field label={request.label}>
+            <Field label={request.label} hint={checked()?.note} error={checked()?.problem ?? undefined}>
               <Show when={request.multiline} fallback={<Input type={secret() ? "password" : "text"} value={value()} onValue={setValue} autofocus />}>
                 <textarea
                   ref={element => queueMicrotask(() => element.focus())}

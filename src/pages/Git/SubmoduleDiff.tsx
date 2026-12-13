@@ -1,42 +1,83 @@
 import styles from "./Git.module.scss";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
-import { Box, FileQuestion, FolderGit, RefreshCw } from "@core/icons";
+import { Box, FileQuestion, Files, FolderGit, RefreshCw } from "@core/icons";
 import useGitState from "@core/states/gitState";
 import { safeInvoke } from "@core/helpers/safeInvoke";
 import { errorMessage } from "@core/helpers/errors";
-import { plural } from "@core/helpers";
+import { copyText } from "@core/helpers/clipboard";
+import { formatAgo, plural } from "@core/helpers";
 import { DiffSource, openDiffSource } from "@core/helpers/git/diffSource";
-import { DiffMode, OpenedDiff, OpenedTextDiff, SubmoduleChanges } from "@core/types";
+import { CommitFileRow, DiffMode, OpenedDiff, OpenedTextDiff, SubmoduleChanges } from "@core/types";
 import DiffView, { firstDiffOptions } from "@core/components/DiffView/DiffView";
 import Button from "@core/components/Button/Button";
 import EmptyState from "@core/components/EmptyState/EmptyState";
 import Spinner from "@core/components/Spinner/Spinner";
-import { fullTextTooltip } from "@core/components/Tooltip/Tooltip";
+import { childCutsOff, fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
+import AuthorBadge from "./AuthorBadge";
+import { splitPath } from "./ChangesList";
 
 const TAB_WIDTH = 4;
+const TICK_MS = 30_000;
 const TONES: Record<string, string> = { A: styles.Added, M: styles.Modified, D: styles.Deleted, R: styles.Renamed, C: styles.Renamed, T: styles.Modified, "!": styles.Conflict };
 
 type Picked = { kind: "committed" | "uncommitted", path: string };
+type Row = Picked & { change: string, original: string | null };
 type Shown = { checkout: string, path: string, opened: OpenedDiff, source: DiffSource | null };
+// One commit's files, and the opened submodule they were read from.
+type CommitFiles = { inner: string, commit: string, files: CommitFileRow[] };
+type Moved = { before: string, ids: string[], after: string };
 
 function short(id: string | null): string {
   return id ? id.slice(0, 7) : "nothing";
 }
 
-// What a submodule moved by: the commits between its old and new commit, the files they changed together, and work in
-// its folder that isn't committed there, each opening its diff here from the submodule's own repository.
-// `changes` is true in the one list, where it can be opened and updated.
+function committedRows(files: CommitFileRow[]): Row[] {
+  return files.map(file => ({ kind: "committed", path: file.path, change: file.status, original: file.original }));
+}
+
+function allRows(changes: SubmoduleChanges): Row[] {
+  return [...committedRows(changes.files), ...changes.uncommitted.map(file => ({ kind: "uncommitted" as const, path: file.path, change: file.change, original: null }))];
+}
+
+function sameRow(a: Picked | null, b: Picked | null): boolean {
+  return a?.kind === b?.kind && a?.path === b?.path;
+}
+
+function CommitId(props: { id: string }) {
+  return (
+    <button type="button" class={styles.CopyId} ref={tooltip(() => "Copy the commit's id")} onClick={() => void copyText(props.id)}>
+      {short(props.id)}
+    </button>
+  );
+}
+
+// What a submodule moved by: the commits between its old and new commit, the files they changed together or the ones
+// of the commit picked, and work in its folder that isn't committed there. Diffs open here from the submodule's own
+// repository. `changes` is true in the one list, where it can be opened and updated.
 function SubmoduleDiff(props: { tabId: string, path: string, old: string | null, new: string | null, mode: DiffMode, wrap: boolean, changes: boolean }) {
   const git = useGitState;
   const checkout = createMemo(() => git.tab(props.tabId)?.checkout ?? null);
   const [found, setFound] = createSignal<SubmoduleChanges | null>(null, { ownedWrite: true });
   const [failed, setFailed] = createSignal<string | null>(null, { ownedWrite: true });
+  // Null shows all of them together.
+  const [commit, setCommit] = createSignal<string | null>(null, { ownedWrite: true });
+  const [commitFiles, setCommitFiles] = createSignal<CommitFiles | null>(null, { ownedWrite: true });
   const [picked, setPicked] = createSignal<Picked | null>(null, { ownedWrite: true });
   const [shown, setShown] = createSignal<Shown | null>(null, { ownedWrite: true });
+  const [now, setNow] = createSignal(Date.now());
+  const ticker = setInterval(() => setNow(Date.now()), TICK_MS);
   let request = 0;
+  let side: HTMLDivElement | undefined;
 
   function closeInner(changes: SubmoduleChanges | null) {
     if (changes?.inner) void safeInvoke("git_close", { checkout: changes.inner }).catch(() => undefined);
+  }
+
+  // The file picked stays picked while it's still listed.
+  function keepPicked(rows: Row[]) {
+    const before = picked();
+    if (rows.some(row => sameRow(row, before))) return;
+    setPicked(rows[0] ? { kind: rows[0].kind, path: rows[0].path } : null);
   }
 
   // In the one list, work inside the submodule shows up as edits.
@@ -54,18 +95,37 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
         closeInner(found());
         setFound(changes);
         setFailed(null);
-        // The file picked stays picked while it's still listed.
-        const before = picked();
-        const kept = before && (before.kind === "committed" ? changes.files.some(file => file.path === before.path) : changes.uncommitted.some(file => file.path === before.path));
-        const first = changes.files[0] ? { kind: "committed" as const, path: changes.files[0].path } : changes.uncommitted[0] ? { kind: "uncommitted" as const, path: changes.uncommitted[0].path } : null;
-        setPicked(kept ? { ...before } : first);
+        if (changes.commits.some(item => item.id === commit())) return;
+        setCommit(null);
+        keepPicked(allRows(changes));
       })
       .catch(error => {
         if (ask === request) setFailed(errorMessage(error));
       });
   });
 
+  // Read again with each opened submodule, since the diffs open from its list.
+  createEffect(() => [found()?.inner ?? null, commit()] as const, ([inner, id]) => {
+    if (!inner || !id) return undefined;
+    let current = true;
+    void safeInvoke("git_commit_files", { checkout: inner, commit: id, renames: "limited" })
+      .then(list => {
+        if (!current) return;
+        setCommitFiles({ inner, commit: id, files: list.files });
+        keepPicked(committedRows(list.files));
+      })
+      .catch(error => {
+        if (current) git.reportError(props.tabId, error);
+      });
+    return () => {
+      current = false;
+    };
+  });
+
   onCleanup(() => {
+    clearInterval(ticker);
+    request++;
+    fileRequest++;
     closeShown(shown());
     closeInner(found());
   });
@@ -74,18 +134,32 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
     if (current?.opened.kind === "text") void safeInvoke("git_diff_close", { checkout: current.checkout, diff: current.opened.id }).catch(() => undefined);
   }
 
+  // Null while the picked commit's files are read.
+  const rows = createMemo<Row[] | null>(() => {
+    const changes = found();
+    const id = commit();
+    if (!changes) return null;
+    if (!id) return allRows(changes);
+    const files = commitFiles();
+    return files?.commit === id ? committedRows(files.files) : null;
+  });
+  const committed = createMemo(() => rows()?.filter(row => row.kind === "committed") ?? []);
+  const uncommitted = createMemo(() => rows()?.filter(row => row.kind === "uncommitted") ?? []);
+
   let fileRequest = 0;
-  createEffect(() => [found(), picked()] as const, ([changes, file]) => {
+  createEffect(() => [found(), commit(), commitFiles(), picked()] as const, ([changes, id, files, file]) => {
     const inner = changes?.inner;
+    // The diff on screen stays while a commit's files are read.
+    if (inner && id && (files?.commit !== id || files.inner !== inner)) return;
+    const ask = ++fileRequest;
     if (!inner || !file) {
       closeShown(untrack(shown));
       setShown(null);
       return;
     }
-    const ask = ++fileRequest;
     const options = firstDiffOptions(untrack(() => props.mode), TAB_WIDTH);
     const opening = file.kind === "committed"
-      ? safeInvoke("git_commit_diff_open", { checkout: inner, commit: changes.range, path: file.path, whitespace: "show", options })
+      ? safeInvoke("git_commit_diff_open", { checkout: inner, commit: id ?? changes.range, path: file.path, whitespace: "show", options })
       : safeInvoke("git_diff_open", { checkout: inner, path: file.path, section: "all", whitespace: "show", options });
     void opening.then(opened => {
       if (ask !== fileRequest) {
@@ -94,20 +168,25 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
       }
       closeShown(shown());
       setShown({ checkout: inner, path: file.path, opened, source: opened.kind === "text" ? openDiffSource(inner, opened.id) : null });
-    }).catch(error => git.reportError(props.tabId, error));
+    }).catch(error => {
+      if (ask === fileRequest) git.reportError(props.tabId, error);
+    });
   });
 
-  const summary = createMemo(() => {
+  const moved = createMemo<Moved>(() => {
     const changes = found();
-    if (!changes) return "";
-    if (!props.old) return `Added at ${short(props.new)}`;
-    if (!props.new && !changes.setUp) return `Removed, it was at ${short(props.old)}`;
-    if (changes.missing.length > 0) return `It doesn't have ${changes.missing.map(short).join(" and ")} yet. Fetch in it to see what moved.`;
+    if (!changes) return { before: failed() ?? "Reading the submodule", ids: [], after: "" };
+    const next = props.new ?? (changes.range.split("..")[1] || null);
+    const old = props.old ? [props.old] : [];
+    if (!props.old) return { before: "Added at", ids: next ? [next] : [], after: "" };
+    if (!props.new && !changes.setUp) return { before: "Removed, it was at", ids: old, after: "" };
+    if (changes.missing.length > 0) return { before: "It doesn't have", ids: changes.missing, after: " yet. Fetch in it to see what moved." };
     const count = changes.commits.length;
-    if (count === 0) return changes.uncommitted.length > 0 ? "On the same commit, with work that isn't committed" : "On the same commit";
-    const moved = changes.back ? `Went back ${plural(count, "commit")}` : `Moved ahead ${plural(count, "commit")}`;
-    return `${moved}, ${short(props.old)} to ${short(changes.range.split("..")[1] ?? null)}${changes.onRemote || changes.back ? "" : ", not on its remote yet"}`;
+    if (count === 0) return { before: changes.uncommitted.length > 0 ? "On the same commit, with work that isn't committed" : "On the same commit", ids: [], after: "" };
+    const ids = next ? [...old, next] : old;
+    return { before: `${plural(count, "commit")} ${changes.back ? "back" : "ahead"},`, ids, after: changes.onRemote || changes.back ? "" : ", not on its remote yet" };
   });
+  const joint = createMemo(() => (found()?.missing.length ? " and " : " to "));
 
   // Only when the submodule sits on another commit, and never when that would strand commits that are only here.
   const canReset = createMemo(() => {
@@ -116,17 +195,52 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
     if (changes.missing.length > 0) return true;
     return changes.commits.length > 0 && (changes.back || changes.onRemote);
   });
+  const resetLabel = createMemo(() => {
+    const changes = found();
+    if (changes?.setUp === false) return "Set up";
+    return `${changes?.commits.length && !changes.back ? "Go back to" : "Check out"} ${short(props.old)}`;
+  });
 
   function open() {
     void git.openSubmodule(props.tabId, props.path);
   }
 
-  function row(kind: Picked["kind"], path: () => string, change: () => string) {
-    const selected = createMemo(() => picked()?.kind === kind && picked()?.path === path());
+  function pickCommit(id: string | null) {
+    if (id === commit()) return;
+    setCommit(id);
+    const changes = found();
+    if (!id && changes) keepPicked(allRows(changes));
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const list = rows() ?? [];
+    const at = list.findIndex(row => sameRow(row, picked()));
+    const next = Math.max(0, Math.min(list.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)));
+    if (!list[next]) return;
+    setPicked({ kind: list[next].kind, path: list[next].path });
+    side?.querySelectorAll("[role=option]")[next]?.scrollIntoView({ block: "nearest" });
+  }
+
+  function fileRow(row: () => Row) {
+    const selected = createMemo(() => sameRow(row(), picked()));
+    const parts = createMemo(() => splitPath(row().path));
+    const tip = createMemo(() => (row().original ? `${row().path}, from ${row().original}` : row().path));
     return (
-      <div class={[styles.FileRow, styles.SubmoduleRow, { [styles.Selected]: selected() }]} onMouseDown={() => setPicked({ kind, path: path() })}>
-        <span class={[styles.Letter, TONES[change()] ?? ""]}>{change()}</span>
-        <span ref={fullTextTooltip(path)} class={styles.Path}>{path()}</span>
+      <div
+        class={[styles.FileRow, styles.SubmoduleRow, { [styles.Selected]: selected() }]}
+        role="option"
+        aria-selected={selected() ? "true" : "false"}
+        onMouseDown={() => setPicked({ kind: row().kind, path: row().path })}
+      >
+        <span class={[styles.Letter, TONES[row().change] ?? ""]}>{row().change}</span>
+        <span ref={fullTextTooltip(tip, childCutsOff)} class={styles.SplitPath}>
+          <Show when={parts().folder}>
+            <span class={styles.Folder}>{parts().folder}</span>
+          </Show>
+          <span class={styles.Name}>{parts().name}</span>
+        </span>
       </div>
     );
   }
@@ -135,8 +249,15 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
     <div class={styles.Commit}>
       <div class={styles.SubmoduleHeader}>
         <Box size={15} class={styles.SubmoduleIcon} />
-        <span class={styles.SubmoduleSummary}>
-          <Show when={found()} fallback={failed() ?? "Reading the submodule"}>{summary()}</Show>
+        <span class={styles.CommitText}>
+          <span ref={fullTextTooltip(() => props.path)} class={styles.CommitTitle}>{props.path}</span>
+          <span class={styles.CommitMeta}>
+            {moved().before}
+            <For each={moved().ids}>
+              {(id, index) => <>{index() === 0 ? " " : joint()}<CommitId id={id} /></>}
+            </For>
+            {moved().after}
+          </span>
         </span>
         <Show when={props.changes}>
           <Show when={found()?.setUp}>
@@ -152,7 +273,7 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
               onClick={event => void (found()?.setUp === false ? git.updateSubmodules(props.tabId, [props.path]) : git.checkOutRecordedCommit(props.tabId, props.path, event))}
             >
               <RefreshCw size={14} />
-              {found()?.setUp === false ? "Set up" : `Check out ${short(props.old)}`}
+              {resetLabel()}
             </Button>
           </Show>
         </Show>
@@ -166,29 +287,41 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
         <Match when={found()}>
           {changes => (
             <div class={styles.CommitBody}>
-              <div class={[styles.CommitFiles, styles.SubmoduleList]}>
+              <div
+                ref={element => {
+                  side = element;
+                }}
+                class={[styles.CommitFiles, styles.SubmoduleList]}
+                tabindex="0"
+                role="listbox"
+                aria-label="Files changed in the submodule"
+                onKeyDown={onKeyDown}
+              >
                 <Show when={changes().commits.length > 0}>
+                  <div class={[styles.CompareRange, styles.SubmoduleAll, { [styles.Selected]: commit() === null }]} onMouseDown={() => pickCommit(null)}>
+                    <Files size={14} />
+                    <span class={styles.CompareRangeText}>All changes</span>
+                  </div>
                   <div class={styles.SubmoduleGroup}>{changes().back ? "Commits dropped" : "Commits"}</div>
-                  <For each={changes().commits} keyed={commit => commit.id}>
-                    {commit => (
-                      <div class={styles.SubmoduleCommit}>
-                        <span ref={fullTextTooltip(() => commit().subject)} class={styles.CommitSubject}>{commit().subject}</span>
-                        <span class={styles.CommitMeta}>{commit().author} · <span class={styles.CommitId}>{short(commit().id)}</span></span>
+                  <For each={changes().commits} keyed={item => item.id}>
+                    {item => (
+                      <div class={[styles.CommitRow, styles.SubmoduleCommit, { [styles.Selected]: commit() === item().id }]} onMouseDown={() => pickCommit(item().id)}>
+                        <AuthorBadge name={item().author} email={item().email} repository={changes().place} />
+                        <span class={styles.CommitText}>
+                          <span ref={fullTextTooltip(() => item().subject)} class={styles.CommitSubject}>{item().subject}</span>
+                          <span class={styles.CommitMeta}>{item().author} · {formatAgo(item().authoredAt * 1000, now())}</span>
+                        </span>
                       </div>
                     )}
                   </For>
                 </Show>
-                <Show when={changes().files.length > 0}>
-                  <div class={styles.SubmoduleGroup}>Files they changed</div>
-                  <For each={changes().files} keyed={file => file.path}>
-                    {file => row("committed", () => file().path, () => file().status)}
-                  </For>
+                <Show when={committed().length > 0}>
+                  <div class={styles.SubmoduleGroup}>{commit() ? "Files it changed" : "Files they changed"}</div>
+                  <For each={committed()} keyed={row => row.path}>{fileRow}</For>
                 </Show>
-                <Show when={changes().uncommitted.length > 0}>
+                <Show when={uncommitted().length > 0}>
                   <div class={styles.SubmoduleGroup}>Not committed in it</div>
-                  <For each={changes().uncommitted} keyed={file => file.path}>
-                    {file => row("uncommitted", () => file().path, () => file().change)}
-                  </For>
+                  <For each={uncommitted()} keyed={row => row.path}>{fileRow}</For>
                 </Show>
               </div>
               <div class={styles.CommitDiff}>
@@ -201,7 +334,7 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
                       <EmptyState icon={FileQuestion} title="No text to compare" description={shown()?.path} />
                     </div>
                   </Match>
-                  <Match when={picked()}>
+                  <Match when={picked() || rows() === null}>
                     <div class={styles.Center}>
                       <Spinner size={16} />
                     </div>

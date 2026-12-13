@@ -18,7 +18,7 @@ pub(crate) async fn repository_checkout(manager: &GitManager, local: &GitLocalSt
 }
 
 /// Runs a change to the repository's config, then lets its open checkouts see it.
-pub(crate) async fn changing_config<F, Fut>(manager: &GitManager, local: &GitLocalStore, repository: &str, change: F) -> AppResult<()>
+async fn changing_config<F, Fut>(manager: &GitManager, local: &GitLocalStore, repository: &str, change: F) -> AppResult<()>
 where
     F: FnOnce(Arc<Checkout>) -> Fut,
     Fut: Future<Output = git_engine::GitResult<()>>,

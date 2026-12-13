@@ -300,11 +300,17 @@
   cursor: pointer;
 
   svg {
+    flex-shrink: 0;
     color: var(--text-muted);
   }
 
-  &:hover {
+  &:hover:not(:disabled) {
     background-color: var(--surface-active);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 }
 

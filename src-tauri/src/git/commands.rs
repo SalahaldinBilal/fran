@@ -398,12 +398,8 @@ pub async fn git_open(
     if !git_engine::fs::off_thread(move || Ok(git_engine::fs::is_dir(there))).await.unwrap_or(false) {
         return Err(AppError::not_found(format!("{} isn't there anymore", root.display())));
     }
-    let path = match &inside {
-        Some(inside) => belongs_to(&manager, &root, Path::new(inside)).await?,
-        None => root,
-    };
+    let (id, repo) = open_checkout(&manager, root, &repository, inside.as_deref(), events).await?;
     let selection = checkout_key(&repository, inside.as_deref());
-    let (id, repo) = manager.open(repository.clone(), &selection, &path, events).await?;
     manager.apply_author(&repo).await;
     if inside.is_none() {
         note_remotes(&repositories, &repository, repo.checkout())?;
@@ -414,6 +410,16 @@ pub async fn git_open(
         Ok(())
     })?;
     Ok(OpenedCheckout { id, root: repo.checkout().root().to_string_lossy().into_owned(), status: repo.summary(), open })
+}
+
+pub async fn open_checkout(manager: &GitManager, root: PathBuf, repository: &str, inside: Option<&str>, events: Channel<GitEvent>) -> AppResult<(String, Arc<OpenRepo>)> {
+    let key = checkout_key(repository, inside);
+    let (path, submodule) = match inside {
+        Some(inside) => belongs_to(manager, &root, Path::new(inside)).await?,
+        None => (root, false),
+    };
+    let place = if submodule { key.clone() } else { repository.to_string() };
+    manager.open(repository.to_string(), place, &key, &path, events).await
 }
 
 /// Kept on this computer only, so the tree opens with the same folders open after a restart.
@@ -437,8 +443,9 @@ pub async fn git_folders_with_changes(manager: State<'_, Arc<GitManager>>, check
     Ok(folders.into_iter().filter(|folder| snapshot.rows(Section::All, 0, usize::MAX).any(|entry| entry.path.starts_with(folder.as_bytes()))).collect())
 }
 
-/// A folder that's one of the repository's worktrees, or a repository inside its folder like a submodule.
-pub async fn belongs_to(manager: &GitManager, root: &Path, inside: &Path) -> AppResult<PathBuf> {
+/// A folder that's one of the repository's worktrees, or a repository inside its folder like a submodule, which the
+/// second value says.
+pub async fn belongs_to(manager: &GitManager, root: &Path, inside: &Path) -> AppResult<(PathBuf, bool)> {
     let refused = || AppError::general(format!("{} isn't part of this repository", inside.display()));
     let same_host = git_engine::remote::split(root).map(|(host, _)| host) == git_engine::remote::split(inside).map(|(host, _)| host);
     let absolute = inside.is_absolute() || git_engine::remote::is_remote(inside);
@@ -452,7 +459,7 @@ pub async fn belongs_to(manager: &GitManager, root: &Path, inside: &Path) -> App
     let same = |a: &Path, b: &Path| real(a).zip(real(b)).is_some_and(|(a, b)| a == b);
     let worktree = same(parent.common_dir(), child.common_dir());
     let nested = real(child.root()).zip(real(parent.root())).is_some_and(|(child, parent)| child != parent && child.starts_with(parent));
-    if worktree || nested { Ok(child.root().to_path_buf()) } else { Err(refused()) }
+    if worktree || nested { Ok((child.root().to_path_buf(), !worktree)) } else { Err(refused()) }
 }
 
 #[derive(Serialize)]
@@ -1136,7 +1143,7 @@ pub struct TagsView {
 pub async fn pending_tags(repo: &OpenRepo, local: &GitLocalStore) -> AppResult<(Vec<String>, Vec<String>)> {
     let Some(remote) = repo.remote_tags.lock().ok().and_then(|known| known.clone()) else { return Ok((Vec::new(), Vec::new())) };
     let names: BTreeSet<String> = repo.checkout().tags().await?.tags.into_iter().map(|tag| tag.name).collect();
-    let (deleted, kept) = local.read(|file| (file.tag_deletions.get(&repo.repository).cloned().unwrap_or_default(), file.local_tags.get(&repo.repository).cloned().unwrap_or_default()))?;
+    let (deleted, kept) = local.read(|file| (file.tag_deletions.get(&repo.place).cloned().unwrap_or_default(), file.local_tags.get(&repo.place).cloned().unwrap_or_default()))?;
     let send = names.iter().filter(|name| !remote.contains(*name) && !kept.contains(name)).cloned().collect();
     let delete = deleted.into_iter().filter(|name| remote.contains(name) && !names.contains(name) && !kept.contains(name)).collect();
     Ok((send, delete))
@@ -1150,21 +1157,21 @@ pub async fn git_tags(manager: State<'_, Arc<GitManager>>, local: State<'_, Arc<
     let (_, deleting) = pending_tags(&repo, &local).await?;
     // Deletions the remote no longer needs, and local marks of tags that are gone, are forgotten.
     let names: BTreeSet<String> = tags.iter().map(|tag| tag.name.clone()).collect();
-    let repository = repo.repository.clone();
+    let place = repo.place.clone();
     let still = deleting.clone();
     local.update(move |file| {
         if remote.is_some() {
-            file.tag_deletions.retain(|id, _| id != &repository);
+            file.tag_deletions.remove(&place);
             if !still.is_empty() {
-                file.tag_deletions.insert(repository.clone(), still);
+                file.tag_deletions.insert(place.clone(), still);
             }
         }
-        if let Some(kept) = file.local_tags.get_mut(&repository) {
+        if let Some(kept) = file.local_tags.get_mut(&place) {
             kept.retain(|name| names.contains(name));
         }
         Ok(())
     })?;
-    let kept = local.read(|file| file.local_tags.get(&repo.repository).cloned().unwrap_or_default())?;
+    let kept = local.read(|file| file.local_tags.get(&repo.place).cloned().unwrap_or_default())?;
     let remote = repo.remote_tags.lock().ok().and_then(|known| known.clone());
     let tags = tags
         .into_iter()
@@ -1176,15 +1183,15 @@ pub async fn git_tags(manager: State<'_, Arc<GitManager>>, local: State<'_, Arc<
 /// A tag whose changes stay on this computer, or go with pushes again.
 #[tauri::command]
 pub async fn git_keep_tag_local(manager: State<'_, Arc<GitManager>>, local: State<'_, Arc<GitLocalStore>>, checkout: String, name: String, kept: bool) -> AppResult<()> {
-    let repository = manager.get(&checkout)?.repository.clone();
+    let place = manager.get(&checkout)?.place.clone();
     local.update(move |file| {
-        let list = file.local_tags.entry(repository.clone()).or_default();
+        let list = file.local_tags.entry(place.clone()).or_default();
         list.retain(|known| known != &name);
         if kept {
             list.push(name);
         }
         if list.is_empty() {
-            file.local_tags.remove(&repository);
+            file.local_tags.remove(&place);
         }
         Ok(())
     })
@@ -1201,18 +1208,22 @@ pub async fn git_create_tag(manager: State<'_, Arc<GitManager>>, checkout: Strin
 #[tauri::command]
 pub async fn git_delete_tag(manager: State<'_, Arc<GitManager>>, local: State<'_, Arc<GitLocalStore>>, checkout: String, name: String, only_here: bool) -> AppResult<()> {
     let repo = manager.get(&checkout)?;
+    delete_tag(&repo, &local, name, only_here).await
+}
+
+pub async fn delete_tag(repo: &OpenRepo, local: &GitLocalStore, name: String, only_here: bool) -> AppResult<()> {
     repo.done(Some(repo.checkout().delete_tag(name.clone()).await?));
     let on_remote = repo.remote_tags.lock().ok().and_then(|known| known.as_ref().map(|names| names.contains(&name))).unwrap_or(false);
-    let repository = repo.repository.clone();
+    let place = repo.place.clone();
     local.update(move |file| {
-        let kept = file.local_tags.get(&repository).is_some_and(|kept| kept.contains(&name));
-        let deletions = file.tag_deletions.entry(repository.clone()).or_default();
+        let kept = file.local_tags.get(&place).is_some_and(|kept| kept.contains(&name));
+        let deletions = file.tag_deletions.entry(place.clone()).or_default();
         deletions.retain(|known| known != &name);
         if on_remote && !only_here && !kept {
             deletions.push(name);
         }
         if deletions.is_empty() {
-            file.tag_deletions.remove(&repository);
+            file.tag_deletions.remove(&place);
         }
         Ok(())
     })

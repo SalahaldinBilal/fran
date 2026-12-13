@@ -1,4 +1,4 @@
-import { createEffect, createRoot, createSignal, createStore, flush, reconcile } from "solid-js";
+import { createEffect, createRoot, createSignal, createStore, flush, reconcile, snapshot } from "solid-js";
 import { Channel } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { immediateWrite } from "@core/helpers/immediateWrite";
@@ -7,13 +7,14 @@ import { errorMessage, isAppError } from "@core/helpers/errors";
 import { formatAgo, generateId, plural } from "@core/helpers";
 import { remoteChannel } from "@core/helpers/git/remoteAsks";
 import { shownFolder, sshFolder, sshPath } from "@core/helpers/git/sshFolder";
-import { GITHUB_HOST, forgeOf } from "@core/helpers/git/forge";
+import { GITHUB_HOST, RepositoryForge, forgeOf } from "@core/helpers/git/forge";
+import { branchNameFrom, branchNameProblem } from "@core/helpers/git/branchName";
 import { createClosedSections } from "@core/helpers/git/repositorySections";
 import { copyText } from "@core/helpers/clipboard";
 import { IS_WINDOWS, skipsConfirm } from "@core/helpers/platform";
-import { BranchInfo, ChangesOrder, ChangesView, SignatureCheck, CustomEditorDraft,CustomTerminalDraft, EditorList, FoundRepositories, TerminalList, PickedRows, CommitFileList, CommitFileRow, CommitSummary, GitEvent, HistoryQuery, HistoryRow, LineRange, ReflogEntry, RefComparison, GitOperation, GitSection, MergeHow, NewForgeRepo, OperationResult, PlanStep, BlockChoice, ConflictSide, ConflictView, KeptWork, RemoteProgress, RemotesInfo, NewTag, Repository, RepositoryChild, Speedups, WorktreeStart, StashInfo, StashRequest, StatusSummary, TagInfo } from "@core/types";
+import { BranchInfo, ChangesOrder, ChangesView, SignatureCheck, CustomEditorDraft,CustomTerminalDraft, EditorList, FoundRepositories, TerminalList, PickedRows, CommitFileList, CommitFileRow, CommitSummary, GitEvent, HistoryQuery, HistoryRow, LineRange, ReflogEntry, RefComparison, GitOperation, GitSection, JoinHow, NewForgeRepo, OperationResult, PlanStep, BlockChoice, ConflictSide, ConflictView, KeptWork, RemoteProgress, RemotesInfo, NewTag, Repository, RepositoryChild, Speedups, WorktreeStart, StashInfo, StashRequest, StatusSummary, TagInfo } from "@core/types";
 import useWorkspaceState, { registerTabCloser } from "./workspaceState";
-import usePromptState from "./promptState";
+import usePromptState, { TextCheck } from "./promptState";
 import useSettingsState, { HistoryOrder } from "./settingsState";
 import useToastState from "./toastState";
 import useForgeState from "./forgeState";
@@ -155,6 +156,8 @@ export type GitTab = {
   reflog: ReflogEntry[] | null,
   reflogEnd: boolean,
   compare: CompareState | null,
+  // What one branch would bring into another, shown in the merge and new change request dialogs.
+  incoming: CompareState | null,
   // A file blamed in place of the right side of `view`: as it is in `commit`, or on disk when that's null.
   blame: { path: string, commit: string | null, view: GitView } | null,
   // The files of the change request picked in its view, kept by Rust under `requestKey`.
@@ -178,6 +181,9 @@ export type CompareState = {
 
 type CompareNames = Pick<CompareState, "base" | "other" | "direct">;
 
+// Which of the tab's two comparisons.
+export type CompareSlot = "compare" | "incoming";
+
 export function emptyHistoryQuery(): HistoryQuery {
   return { allBranches: false, author: null, since: null, until: null, path: null, message: null, code: null, lines: null };
 }
@@ -198,11 +204,11 @@ export type GitView = "changes" | "history" | "stashes" | "requests";
 export type Inside = { path: string, label: string, kind: "worktree" | "submodule" };
 
 // The commit picked in History, the stash picked in Stashes or two branches compared, whose files the right side shows.
-export type FilesOf = "history" | "stash" | "compare" | "request";
+export type FilesOf = "history" | "stash" | "request" | CompareSlot;
 
 export function filesOf(state: GitTab, of: FilesOf): { id: string | null, file: string | null, files: CommitFileRow[] | null, version: number } {
   if (of === "history") return { id: state.commit, file: state.commitFile, files: state.commitFiles, version: state.commitRenames };
-  if (of === "compare") return { id: state.compare?.result?.key ?? null, file: state.compare?.file ?? null, files: state.compare?.result?.files ?? null, version: 0 };
+  if (of === "compare" || of === "incoming") return { id: state[of]?.result?.key ?? null, file: state[of]?.file ?? null, files: state[of]?.result?.files ?? null, version: 0 };
   if (of === "request") return { id: state.requestKey, file: state.requestFile, files: state.requestFiles, version: 0 };
   return { id: state.stash, file: state.stashFile, files: state.stashFiles, version: 0 };
 }
@@ -301,6 +307,7 @@ function emptyTab(id: string, repositoryId: string | null): GitTab {
     reflog: null,
     reflogEnd: false,
     compare: null,
+    incoming: null,
     blame: null,
     requestKey: null,
     requestFiles: null,
@@ -424,6 +431,20 @@ function useGitStateInner() {
       const current = state.tabs[tabId];
       if (current) change(current);
     });
+  }
+
+  // What the forge commands know the tab's repository by. A submodule has its own place, a worktree is at its
+  // repository's. Must match Rust's `OpenRepo.place`.
+  function placeOf(tabId: string): string | null {
+    const current = tab(tabId);
+    if (!current?.repositoryId) return null;
+    return current.insideKind === "submodule" ? `${current.repositoryId}|${current.inside}` : current.repositoryId;
+  }
+
+  // From the remotes of what the tab has open, so a submodule's own.
+  function forgeOfTab(tabId: string): RepositoryForge | null {
+    const remotes = tab(tabId)?.remotes?.remotes;
+    return remotes ? forgeOf({ remotes }, useForgeState.accounts()) : null;
   }
 
   function repository(id: string | null): Repository | undefined {
@@ -661,24 +682,25 @@ function useGitStateInner() {
   const gitTabIds = () => workspace.store.globalTabs.flatMap(globalTab => (globalTab.kind === "git" ? [globalTab.id] : []));
   let lastShownTab: string | null = null;
 
-  // With `repositoryId`, the tab that has it open, else a new tab for it. Without, the Git tab shown last, else a new one.
-  async function openGit(repositoryId?: string) {
+  // With `repositoryId`, the tab that has it or a worktree of it open, else a new tab for it. Without, the Git tab shown
+  // last, else a new one. Returns the tab.
+  async function openGit(repositoryId?: string): Promise<string> {
     if (!loaded()) await loadRepositories();
     const open = gitTabIds();
     if (repositoryId) {
-      const showing = open.find(id => tab(id)?.repositoryId === repositoryId && !tab(id)?.inside) ?? open.find(id => tab(id)?.repositoryId === repositoryId);
-      if (showing) workspace.activateGlobalTab(showing);
-      else await openInNewTab(repositoryId);
-      return;
+      const showing = open.find(id => tab(id)?.repositoryId === repositoryId && !tab(id)?.inside) ?? open.find(id => placeOf(id) === repositoryId);
+      if (!showing) return openInNewTab(repositoryId);
+      workspace.activateGlobalTab(showing);
+      return showing;
     }
     const last = lastShownTab && open.includes(lastShownTab) ? lastShownTab : open.at(-1);
     if (last) {
       workspace.activateGlobalTab(last);
-      return;
+      return last;
     }
     // Only one asked for by name asks how to get it here. Otherwise the tab starts with one that's on this computer.
     const here = (id: string | null) => (id && repository(id)?.path ? id : null);
-    await openInNewTab(here(lastOpened()) ?? repositories().find(item => item.path)?.id ?? null);
+    return openInNewTab(here(lastOpened()) ?? repositories().find(item => item.path)?.id ?? null);
   }
 
   // A Git tab next to the open ones, starting with a repository that no other tab has open.
@@ -689,13 +711,14 @@ function useGitStateInner() {
     await openInNewTab(here(lastOpened()) ?? repositories().find(item => item.path && !taken.has(item.id))?.id ?? null);
   }
 
-  async function openInNewTab(repositoryId: string | null) {
+  async function openInNewTab(repositoryId: string | null): Promise<string> {
     const id = generateId();
     setStore(state => {
       state.tabs[id] = emptyTab(id, null);
     });
     workspace.addGlobalTab({ id, kind: "git" });
     if (repositoryId && repository(repositoryId)) await selectRepository(id, repositoryId);
+    return id;
   }
 
   async function closeCheckout(tabId: string) {
@@ -806,7 +829,7 @@ function useGitStateInner() {
         void loadRemotes(tabId);
         void reloadHistory(tabId);
         if (tab(tabId)?.historyMode === "reflog") void loadReflog(tabId, true);
-        if (tab(tabId)?.historyMode === "compare") void loadCompare(tabId);
+        if (tab(tabId)?.historyMode === "compare") void loadCompare(tabId, "compare");
       }
     } else if (event.kind === "refreshFailed") {
       setTab(tabId, state => {
@@ -1094,11 +1117,22 @@ function useGitStateInner() {
     return true;
   }
 
+  // Asks when the stash was made on another branch or will conflict, in one question when both are true.
+  async function stashConfirmed(tabId: string, stash: StashInfo, verb: "Pop" | "Apply", conflict: string | null): Promise<boolean> {
+    const here = tab(tabId)?.status?.branch.name;
+    const elsewhere = stash.branch && stash.branch !== here ? `This stash was made on ${stash.branch}. Its changes go onto ${here ?? "a commit with no branch"}.` : null;
+    if (!elsewhere && !conflict) return true;
+    return usePromptState.confirm({
+      title: conflict ? `${verb} "${stashTitle(stash)}" with conflicts?` : `${verb} onto ${here ?? "this commit"}?`,
+      message: [elsewhere, conflict].filter(Boolean).join("\n\n"),
+      confirmLabel: verb,
+    });
+  }
+
   // Says first what applying would run into: files git refuses to write over stop it, conflicts ask.
   async function applyStash(tabId: string, stash: StashInfo, drop: boolean) {
     const checkout = tab(tabId)?.checkout;
     if (!checkout) return;
-    const title = stashTitle(stash);
     let check;
     try {
       check = await safeInvoke("git_stash_check", { checkout, id: stash.id });
@@ -1112,22 +1146,17 @@ function useGitStateInner() {
       pushToast(`${named} would be written over. Commit, stash or discard ${inTheWay.length === 1 ? "it" : "them"} first.`, "error", 8000);
       return;
     }
-    if (check.conflicts.length > 0) {
-      const named = check.conflicts.length === 1 ? check.conflicts[0] : `${check.conflicts.length} files: ${check.conflicts.slice(0, 5).join(", ")}${check.conflicts.length > 5 ? "…" : ""}`;
-      const confirmed = await usePromptState.confirm({
-        title: `${drop ? "Pop" : "Apply"} "${title}" with conflicts?`,
-        message: `It conflicts with the last commit in ${named}. Those get conflict markers to resolve, and the stash is kept.`,
-        confirmLabel: drop ? "Pop" : "Apply",
-      });
-      if (!confirmed) return;
-    }
+    const named = check.conflicts.length === 1 ? check.conflicts[0] : `${check.conflicts.length} files: ${check.conflicts.slice(0, 5).join(", ")}${check.conflicts.length > 5 ? "…" : ""}`;
+    const conflict = check.conflicts.length > 0 ? `It conflicts with the last commit in ${named}. Those get conflict markers to resolve, and the stash is kept.` : null;
+    if (!await stashConfirmed(tabId, stash, drop ? "Pop" : "Apply", conflict)) return;
     await run(tabId, { kind: "files", section: "all", label: drop ? "Popping" : "Applying" }, opened => safeInvoke("git_apply_stash", { checkout: opened, id: stash.id, drop }));
     void loadStashes(tabId);
   }
 
-  async function applyStashFiles(tabId: string, id: string, paths: string[]) {
+  async function applyStashFiles(tabId: string, stash: StashInfo, paths: string[]) {
+    if (!await stashConfirmed(tabId, stash, "Apply", null)) return;
     const done = await run(tabId, { kind: "files", section: "all", label: "Applying" }, async checkout => {
-      await safeInvoke("git_apply_stash_files", { checkout, id, paths });
+      await safeInvoke("git_apply_stash_files", { checkout, id: stash.id, paths });
       return true;
     });
     if (done) pushToast(paths.length === 1 ? `Applied ${paths[0]} from the stash` : `Applied ${plural(paths.length, "file")} from the stash`);
@@ -1153,9 +1182,9 @@ function useGitStateInner() {
   }
 
   async function stashToBranch(tabId: string, stash: StashInfo) {
-    const name = await usePromptState.askForText({ title: "New branch from the stash", label: "Name", initial: "", confirmLabel: "Create" });
-    if (!name?.trim()) return;
-    await run(tabId, { kind: "branch", label: `Creating ${name.trim()}` }, checkout => safeInvoke("git_stash_branch", { checkout, id: stash.id, name: name.trim() }));
+    const name = await askForBranchName(tabId, { title: "New branch from the stash", label: "Name", confirmLabel: "Create" });
+    if (!name) return;
+    await run(tabId, { kind: "branch", label: `Creating ${name}` }, checkout => safeInvoke("git_stash_branch", { checkout, id: stash.id, name }));
     void loadStashes(tabId);
     void loadBranches(tabId);
   }
@@ -1411,7 +1440,8 @@ function useGitStateInner() {
   async function openSubmodule(tabId: string, path: string) {
     const current = tab(tabId);
     if (!current?.repositoryId || !current.root) return;
-    const folder = fullPath(tabId, path);
+    const remote = sshFolder(current.root);
+    const folder = remote ? sshPath(remote.hostId, fullPath(tabId, path)) : fullPath(tabId, path);
     const label = current.insideLabel ? `${current.insideLabel} / ${path}` : path;
     await selectRepository(tabId, current.repositoryId, { path: folder, label, kind: "submodule" });
   }
@@ -1618,15 +1648,25 @@ function useGitStateInner() {
     setTab(tabId, state => {
       state.historyMode = "compare";
     });
-    startCompare(tabId, base, other, tab(tabId)?.compare?.direct ?? false);
+    startCompare(tabId, "compare", { base, other, direct: tab(tabId)?.compare?.direct ?? false });
   }
 
-  // Also what a new change request previews, without leaving the view that's showing.
-  function startCompare(tabId: string, base: string, other: string, direct: boolean) {
+  function startCompare(tabId: string, slot: CompareSlot, names: CompareNames) {
     setTab(tabId, state => {
-      state.compare = { base, other, direct, result: null, loading: false, error: null, showing: "range", file: null };
+      state[slot] = { ...names, result: null, loading: false, error: null, showing: "range", file: null };
     });
-    void loadCompare(tabId, { base, other, direct });
+    void loadCompare(tabId, slot, names);
+  }
+
+  // What `other` would bring into `base`, for a dialog.
+  function showIncoming(tabId: string, base: string, other: string) {
+    startCompare(tabId, "incoming", { base, other, direct: false });
+  }
+
+  function clearIncoming(tabId: string) {
+    setTab(tabId, state => {
+      state.incoming = null;
+    });
   }
 
   function setCompare(tabId: string, change: Partial<CompareNames>) {
@@ -1634,20 +1674,22 @@ function useGitStateInner() {
     setTab(tabId, state => {
       if (state.compare) Object.assign(state.compare, change);
     });
-    if (current) void loadCompare(tabId, { base: current.base, other: current.other, direct: current.direct, ...change });
+    if (current) void loadCompare(tabId, "compare", { base: current.base, other: current.other, direct: current.direct, ...change });
   }
 
   const compareRequests = new Map<string, number>();
 
   // `wanted` is passed in, since a write from inside an effect isn't readable back until it ends.
-  async function loadCompare(tabId: string, wanted: CompareNames | null | undefined = tab(tabId)?.compare) {
+  async function loadCompare(tabId: string, slot: CompareSlot, wanted: CompareNames | null | undefined = tab(tabId)?.[slot]) {
     const checkout = tab(tabId)?.checkout;
     if (!checkout || !wanted) return;
-    const request = (compareRequests.get(tabId) ?? 0) + 1;
-    compareRequests.set(tabId, request);
+    const key = `${tabId} ${slot}`;
+    const request = (compareRequests.get(key) ?? 0) + 1;
+    compareRequests.set(key, request);
     const { base, other, direct } = wanted;
     const mine = (change: (compare: CompareState) => void) => setTab(tabId, state => {
-      if (compareRequests.get(tabId) === request && state.checkout === checkout && state.compare) change(state.compare);
+      const compare = state[slot];
+      if (compareRequests.get(key) === request && state.checkout === checkout && compare) change(compare);
     });
     if (!base.trim() || !other.trim()) {
       mine(compare => {
@@ -1720,9 +1762,10 @@ function useGitStateInner() {
     void selectCommit(tabId, commit);
   }
 
-  function selectCompareFile(tabId: string, path: string) {
+  function selectCompareFile(tabId: string, slot: CompareSlot, path: string) {
     setTab(tabId, state => {
-      if (state.compare) state.compare.file = path;
+      const compare = state[slot];
+      if (compare) compare.file = path;
     });
   }
 
@@ -1937,14 +1980,12 @@ function useGitStateInner() {
   // The remote turned down the token of the account Fran signed in with, which was revoked or expired.
   function signInRefused(tabId: string, error: unknown): boolean {
     if (!/authentication failed|returned error: 401|invalid username or (password|token)/i.test(errorMessage(error))) return false;
-    const saved = repository(tab(tabId)?.repositoryId ?? null);
-    const online = saved ? forgeOf(saved, useForgeState.accounts()) : null;
+    const online = forgeOfTab(tabId);
     return Boolean(online && useForgeState.accounts().some(account => account.host === online.host));
   }
 
   async function offerSignInAgain(tabId: string, what: string) {
-    const saved = repository(tab(tabId)?.repositoryId ?? null);
-    const online = saved ? forgeOf(saved, useForgeState.accounts()) : null;
+    const online = forgeOfTab(tabId);
     if (!online) return;
     const again = await usePromptState.confirm({
       title: `${what}`,
@@ -2191,18 +2232,18 @@ function useGitStateInner() {
   async function offerFork(tabId: string, error: unknown): Promise<boolean> {
     const said = errorMessage(error);
     if (!/permission to .* denied|returned error: 403/i.test(said)) return false;
-    const repositoryId = tab(tabId)?.repositoryId ?? null;
-    const saved = repository(repositoryId);
-    const online = saved ? forgeOf(saved, useForgeState.accounts()) : null;
+    const place = placeOf(tabId);
+    const checkout = tab(tabId)?.checkout ?? null;
+    const online = forgeOfTab(tabId);
     const signedIn = online && useForgeState.accounts().some(account => account.host === online.host && !useForgeState.signedOut(account.id));
-    if (!repositoryId || !online || !signedIn) return false;
+    if (!place || !checkout || !online || !signedIn) return false;
     const fork = await usePromptState.confirm({
       title: `You can't push to ${online.owner}/${online.name}`,
       message: `Fork it to make your own copy on ${online.label} and push there. Here, origin becomes your copy and the original becomes upstream.`,
       confirmLabel: "Fork",
     });
-    if (fork && await useForgeState.fork(repositoryId)) {
-      remotesChanged(repositoryId);
+    if (fork && await useForgeState.fork(place, checkout)) {
+      remotesChanged(place);
       await loadRepositories();
       await push(tabId);
     }
@@ -2222,9 +2263,9 @@ function useGitStateInner() {
 
   // Makes the repository on the account's forge and pushes the branch to it. Throws, so the dialog keeps what was typed.
   async function publish(tabId: string, account: string, made: NewForgeRepo) {
-    const repositoryId = tab(tabId)?.repositoryId ?? null;
+    const place = placeOf(tabId);
     const done = await talkToRemote(tabId, "push", "Publishing", false, (checkout, operation, events) => safeInvoke("git_publish", { checkout, request: { account, repository: made, operation }, events }));
-    if (repositoryId) useForgeState.forgetInfo(repositoryId);
+    if (place) useForgeState.forgetInfo(place);
     await loadRepositories();
     if (done) {
       setPublishFor(null);
@@ -2419,10 +2460,10 @@ function useGitStateInner() {
     setSettingsFor(null);
   }
 
-  // Tabs on the repository show the new remotes at once.
-  function remotesChanged(repositoryId: string) {
+  // Tabs at the place (`placeOf`) show the new remotes at once.
+  function remotesChanged(place: string) {
     for (const open of Object.values(store.tabs)) {
-      if (open.repositoryId === repositoryId && open.checkout) {
+      if (placeOf(open.id) === place && open.checkout) {
         void loadRemotes(open.id).then(() => loadRemoteTags(open.id));
         void loadBranches(open.id);
         // Another remote can put its change requests on another forge.
@@ -2965,10 +3006,10 @@ function useGitStateInner() {
     if (!await submoduleWorkSettled(tabId)) return;
     // A submodule is usually left on a commit with no branch, where a new commit would be easy to lose.
     if (current.insideKind === "submodule" && !current.status.branch.name) {
-      const branch = await usePromptState.askForText({ title: "Name a branch first", label: "This submodule isn't on a branch, so the commit would belong to none. Branch for it:", initial: "", confirmLabel: "Create and commit" });
-      if (!branch?.trim()) return;
-      const made = await run(tabId, { kind: "branch", label: `Creating ${branch.trim()}` }, async checkout => {
-        await safeInvoke("git_create_branch", { checkout, name: branch.trim(), start: null });
+      const branch = await askForBranchName(tabId, { title: "Name a branch first", label: "This submodule isn't on a branch, so the commit would belong to none. Branch for it:", confirmLabel: "Create and commit" });
+      if (!branch) return;
+      const made = await run(tabId, { kind: "branch", label: `Creating ${branch}` }, async checkout => {
+        await safeInvoke("git_create_branch", { checkout, name: branch, start: null });
         return true;
       });
       if (!made) return;
@@ -3101,11 +3142,24 @@ function useGitStateInner() {
     if (await switchTo(tabId, `Switching to ${name}`, checkout => safeInvoke("git_switch_branch", { checkout, name, remote }))) await offerStashBack(tabId, local);
   }
 
+  // What a branch typed as this is called and why it can't be, when it can't. `renaming` is the branch that gets the name.
+  function checkBranchName(tabId: string, typed: string, renaming: string | null = null): TextCheck {
+    const wanted = typed.trim();
+    const value = branchNameFrom(wanted);
+    if (!wanted) return { value, note: null, problem: null };
+    const taken = snapshot(tab(tabId)?.branches ?? []).filter(branch => !branch.remote && branch.name !== renaming).map(branch => branch.name);
+    return { value, note: value === wanted ? null : `Will be called ${value}`, problem: branchNameProblem(value, taken) };
+  }
+
+  function askForBranchName(tabId: string, text: { title: string, label: string, confirmLabel: string }, renaming: string | null = null): Promise<string | null> {
+    return usePromptState.askForText({ ...text, initial: renaming ?? "", check: typed => checkBranchName(tabId, typed, renaming) });
+  }
+
   async function createBranch(tabId: string, start: string | null = null) {
     const title = start ? `New branch from ${start.slice(0, 7)}` : "New branch";
-    const name = await usePromptState.askForText({ title, label: "Name", initial: "", confirmLabel: "Create" });
-    if (!name?.trim() || !await settleChanges(tabId, name.trim())) return;
-    await switchTo(tabId, `Creating ${name.trim()}`, checkout => safeInvoke("git_create_branch", { checkout, name: name.trim(), start }));
+    const name = await askForBranchName(tabId, { title, label: "Name", confirmLabel: "Create" });
+    if (!name || !await settleChanges(tabId, name)) return;
+    await switchTo(tabId, `Creating ${name}`, checkout => safeInvoke("git_create_branch", { checkout, name, start }));
   }
 
   async function checkoutCommit(tabId: string, commit: CommitSummary, event?: MouseEvent) {
@@ -3158,9 +3212,9 @@ function useGitStateInner() {
   }
 
   async function renameBranch(tabId: string, from: string) {
-    const to = await usePromptState.askForText({ title: "Rename branch", label: "Name", initial: from, confirmLabel: "Rename" });
-    if (!to?.trim() || to.trim() === from) return;
-    await run(tabId, { kind: "branch", label: `Renaming ${from}` }, checkout => safeInvoke("git_rename_branch", { checkout, from, to: to.trim() }));
+    const to = await askForBranchName(tabId, { title: "Rename branch", label: "Name", confirmLabel: "Rename" }, from);
+    if (!to || to === from) return;
+    await run(tabId, { kind: "branch", label: `Renaming ${from}` }, checkout => safeInvoke("git_rename_branch", { checkout, from, to }));
     void loadBranches(tabId);
   }
 
@@ -3210,68 +3264,21 @@ function useGitStateInner() {
     return going !== null;
   }
 
-  async function mergeBranch(tabId: string, branch: string, how: MergeHow) {
-    const current = tab(tabId);
-    const checkout = current?.checkout;
-    if (!checkout || refuseWhileGoing(tabId)) return;
-    const into = current.status?.branch.name ?? "this commit";
-    let preview;
-    try {
-      preview = await safeInvoke("git_merge_preview", { checkout, branch, rebase: false });
-    } catch (error) {
-      pushError(error);
-      return;
-    }
-    if (preview.incoming === 0) {
-      pushToast(`${into} already has everything in ${branch}`);
-      return;
-    }
-    const squash = how === "squash";
-    const brings = squash
-      ? `Its ${plural(preview.incoming, "commit")} become one set of changes, committed here as one commit.`
-      : preview.outgoing === 0
-        ? `${into} moves ahead to ${branch}'s ${plural(preview.incoming, "commit")}, with no merge commit.`
-        : `Brings in ${plural(preview.incoming, "commit")} with a merge commit.`;
-    const conflicts = preview.conflicts;
-    const named = conflicts.length > 4 ? `${conflicts.slice(0, 4).join(", ")} and ${conflicts.length - 4} more` : conflicts.join(", ");
-    const warning = conflicts.length > 0 ? `\n\n${plural(conflicts.length, "file")} will conflict: ${named}. You resolve ${conflicts.length === 1 ? "it" : "them"} before committing.` : "";
-    const confirmed = await usePromptState.confirm({
-      title: squash ? `Squash ${branch} into ${into}?` : `Merge ${branch} into ${into}?`,
-      message: brings + warning,
-      confirmLabel: squash ? "Squash and merge" : "Merge",
-    });
-    if (!confirmed) return;
-    await operate(tabId, squash ? `Squashing ${branch}` : `Merging ${branch}`, opened => safeInvoke("git_merge", { checkout: opened, branch, how }));
+  // The merge dialog, for which tab, the branch picked in it at first and what its button does.
+  const [mergeFor, setMergeFor] = createSignal<{ tabId: string, branch: string | null, how: JoinHow } | null>(null);
+
+  function openMerge(tabId: string, branch: string | null = null, how: JoinHow = "merge") {
+    if (!refuseWhileGoing(tabId)) setMergeFor({ tabId, branch, how });
   }
 
-  async function rebaseOnto(tabId: string, onto: string) {
-    const current = tab(tabId);
-    const checkout = current?.checkout;
-    if (!checkout || refuseWhileGoing(tabId)) return;
-    const name = current.status?.branch.name;
-    if (!name) {
-      pushToast("Switch to a branch to rebase it");
-      return;
-    }
-    let preview;
-    try {
-      preview = await safeInvoke("git_merge_preview", { checkout, branch: onto, rebase: true });
-    } catch (error) {
-      pushError(error);
-      return;
-    }
-    if (preview.incoming === 0) {
-      pushToast(`${name} is already on top of ${onto}`);
-      return;
-    }
-    const pushed = preview.pushed > 0 ? `\n\n${preview.pushed === preview.outgoing ? "They're" : `${preview.pushed} of them are`} pushed already, so the next push has to force.` : "";
-    const confirmed = await usePromptState.confirm({
-      title: `Rebase ${name} onto ${onto}?`,
-      message: `${name}'s ${plural(preview.outgoing, "commit")} are made again on top of ${plural(preview.incoming, "new commit")} in ${onto}.${pushed}`,
-      confirmLabel: "Rebase",
-    });
-    if (!confirmed) return;
-    await operate(tabId, `Rebasing onto ${onto}`, opened => safeInvoke("git_rebase", { checkout: opened, onto }));
+  function closeMerge() {
+    setMergeFor(null);
+  }
+
+  // Merges the branch or tag into the current branch, or rebases the current branch onto it.
+  async function joinBranch(tabId: string, branch: string, how: JoinHow) {
+    if (how === "rebase") await operate(tabId, `Rebasing onto ${branch}`, checkout => safeInvoke("git_rebase", { checkout, onto: branch }));
+    else await operate(tabId, how === "squash" ? `Squashing ${branch}` : `Merging ${branch}`, checkout => safeInvoke("git_merge", { checkout, branch, how }));
   }
 
   async function cherryPick(tabId: string, commit: CommitSummary, onto: string) {
@@ -3563,6 +3570,8 @@ function useGitStateInner() {
     openSettings,
     closeSettings,
     remotesChanged,
+    placeOf,
+    forgeOfTab,
     pick,
     togglePick,
     pickedRows,
@@ -3595,6 +3604,7 @@ function useGitStateInner() {
     loadBranches,
     switchBranch,
     createBranch,
+    checkBranchName,
     checkoutCommit,
     fullPath,
     revealPath,
@@ -3658,7 +3668,8 @@ function useGitStateInner() {
     showReflog,
     closeReflog,
     openCompare,
-    startCompare,
+    showIncoming,
+    clearIncoming,
     setCompare,
     closeCompare,
     showCompareRange,
@@ -3710,8 +3721,10 @@ function useGitStateInner() {
     setRepositoryGroup,
     newRepositoryGroup,
     cloneGroup,
-    mergeBranch,
-    rebaseOnto,
+    mergeFor,
+    openMerge,
+    closeMerge,
+    joinBranch,
     cherryPick,
     revertCommit,
     resetTo,

@@ -168,10 +168,12 @@ pub fn run() {
             let git_helper = Arc::new(git::SharedHelper::default());
             let authors = git::manager::AuthorSources { accounts: accounts.clone(), repositories: repositories.clone(), helper: git_helper.clone(), transport: git_transport.clone() };
             let ssh_hosts = Arc::new(git::ssh_host::SshHosts::new(git_transport.clone(), git_helper.clone(), ssh_store.clone()));
-            app.manage(Arc::new(GitManager::new(data_dir.clone()).with_authors(authors).with_ssh_hosts(ssh_hosts)));
+            let git_manager = Arc::new(GitManager::new(data_dir.clone()).with_authors(authors).with_ssh_hosts(ssh_hosts));
+            app.manage(git_manager.clone());
             let logins = git::remote::LoginSources { accounts: accounts.clone(), vault: vault.clone(), repositories: repositories.clone(), transport: git_transport };
             app.manage(git::remote::Asks::with_logins(git_helper, logins));
-            app.manage(Arc::new(forge::commands::Forges::new(data_dir.join("git_cache"))?));            app.manage(repositories);
+            app.manage(Arc::new(forge::commands::Forges::new(data_dir.join("git_cache"), git_manager)?));
+            app.manage(repositories);
             app.manage(git_local);
             app.manage(accounts);
             app.manage(Arc::new(TerminalLogs::new(data_dir.join("terminal_logs"))));

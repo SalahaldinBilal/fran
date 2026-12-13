@@ -4,7 +4,7 @@ import useForgeState from "@core/states/forgeState";
 import usePromptState from "@core/states/promptState";
 import useToastState from "@core/states/toastState";
 import { safeInvoke } from "@core/helpers/safeInvoke";
-import { forgeOf } from "@core/helpers/git/forge";
+import { RepositoryForge, forgeOf } from "@core/helpers/git/forge";
 import { groupKey, itemKey } from "@core/states/syncState";
 import { MenuItem } from "@core/states/contextMenuState";
 import { copyText } from "@core/helpers/clipboard";
@@ -63,12 +63,13 @@ export function repositoryMenuItems(repositoryId: string, tabId: string | null, 
       ],
     });
   }
-  const online = forgeOf(repository, forge.accounts());
+  const openTab = here ? tabId : null;
+  const online = openTab ? git.forgeOfTab(openTab) : forgeOf(repository, forge.accounts());
   if (online) {
     items.push({ label: `View on ${online.label}`, icon: ExternalLink, onSelect: () => void safeInvoke("open_link", { url: online.webUrl }).catch(useToastState.pushError) });
     const signedIn = forge.accounts().some(account => account.host === online.host && !forge.signedOut(account.id));
     if (repository.path && signedIn) {
-      items.push({ label: `Fork on ${online.label}`, icon: GitFork, onSelect: () => { closePicker(); void forkRepository(repositoryId); } });
+      items.push({ label: `Fork on ${online.label}`, icon: GitFork, onSelect: () => { closePicker(); void forkRepository(repositoryId, openTab, online); } });
     }
   }
   if (repository.path) items.push({ label: "Repository settings", icon: Settings, onSelect: () => { closePicker(); git.openSettings(repositoryId); } });
@@ -84,20 +85,19 @@ export function repositoryMenuItems(repositoryId: string, tabId: string | null, 
   return items;
 }
 
-// Your own copy on the forge, to push to when you can't push to the original.
-async function forkRepository(repositoryId: string) {
+// Your own copy on the forge, to push to when you can't push to the original. With `tabId`, of what that tab has open.
+async function forkRepository(repositoryId: string, tabId: string | null, online: RepositoryForge) {
   const git = useGitState;
-  const repository = git.repository(repositoryId);
-  const online = repository ? forgeOf(repository, useForgeState.accounts()) : null;
-  if (!online) return;
+  const place = (tabId ? git.placeOf(tabId) : null) ?? repositoryId;
+  const checkout = tabId ? git.tab(tabId)?.checkout ?? null : null;
   const sure = await usePromptState.confirm({
     title: `Fork ${online.owner}/${online.name}?`,
     message: `${online.label} makes a copy in your account. Here, origin becomes your copy and the original becomes upstream, and the current branch pushes to your copy.`,
     confirmLabel: "Fork",
   });
   if (!sure) return;
-  if (!(await useForgeState.fork(repositoryId))) return;
-  git.remotesChanged(repositoryId);
+  if (!(await useForgeState.fork(place, checkout))) return;
+  git.remotesChanged(place);
   await git.loadRepositories();
 }
 

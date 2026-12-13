@@ -16,7 +16,7 @@ use crate::git_store::{RepositoryStore, note_remotes, plain_remote};
 use crate::vault::Vault;
 
 fn opened_for(forges: &Forges, accounts: &AccountStore, repositories: &RepositoryStore, vault: &Vault, repo: &OpenRepo) -> AppResult<Opened> {
-    let opened = open(forges, accounts, repositories, vault, &repo.repository)?;
+    let opened = open(forges, accounts, repositories, vault, &repo.place)?;
     if !repo.checkout().remotes().iter().any(|remote| remote.name == opened.target.remote) {
         return Err(AppError::general(format!("This folder has no remote named {} anymore", opened.target.remote)));
     }
@@ -156,7 +156,7 @@ pub async fn git_prepare_change_request(
                     let url = if over_ssh { ssh.unwrap_or(https) } else { https };
                     repo.checkout().add_remote(&name, &url).await?;
                     manager.config_changed(repo.checkout().common_dir()).await;
-                    note_remotes(&repositories, &repo.repository, repo.checkout())?;
+                    note_remotes(&repositories, &repo.place, repo.checkout())?;
                     name
                 }
             }

@@ -47,7 +47,7 @@ const ORDERS: { value: ChangesOrder, label: string }[] = [
 
 const TONES: Record<StatusRow["change"], string> = { A: styles.Added, M: styles.Modified, D: styles.Deleted, R: styles.Renamed, "!": styles.Conflict };
 
-function splitPath(path: string): { folder: string, name: string } {
+export function splitPath(path: string): { folder: string, name: string } {
   const trimmed = path.endsWith("/") ? path.slice(0, -1) : path;
   const cut = trimmed.lastIndexOf("/");
   return cut < 0 ? { folder: "", name: path } : { folder: trimmed.slice(0, cut + 1), name: path.slice(cut + 1) };

@@ -1199,9 +1199,26 @@
   flex-shrink: 0;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 50px;
   padding: 0 8px 0 12px;
   border-bottom: 1px solid var(--border);
+}
+
+.CopyId {
+  all: unset;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  cursor: pointer;
+  transition: var(--transition-colors);
+
+  &:hover {
+    color: var(--accent);
+  }
+
+  &:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
 }
 
 .SubmoduleIcon {
@@ -1209,18 +1226,14 @@
   color: var(--text-muted);
 }
 
-.SubmoduleSummary {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-size: var(--font-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .SubmoduleList {
   overflow-y: auto;
+  outline: none;
+}
+
+// The header's line is right above it.
+.SubmoduleAll {
+  border-top: none;
 }
 
 .SubmoduleGroup {
@@ -1236,14 +1249,9 @@
   text-transform: uppercase;
 }
 
-.SubmoduleCommit {
-  display: flex;
-  flex-direction: column;
+.CommitRow.SubmoduleCommit {
   flex-shrink: 0;
-  justify-content: center;
-  gap: 2px;
-  height: 44px;
-  padding: 0 12px;
+  height: 48px;
 }
 
 .FileRow.SubmoduleRow {

@@ -50,7 +50,12 @@ export type TextPromptOptions = {
   secret?: boolean,
   // A box for several lines, kept as typed. Ctrl+Enter confirms.
   multiline?: boolean,
+  // Run on every key. A problem shows under the field and keeps the prompt open.
+  check?: (typed: string) => TextCheck,
 };
+
+// `value` is what the prompt answers with, and `note` says how it differs from what was typed.
+export type TextCheck = { value: string, note: string | null, problem: string | null };
 
 type TextRequest = TextPromptOptions & { resolve: (value: string | null) => void };
 

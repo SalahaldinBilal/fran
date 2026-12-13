@@ -15,7 +15,7 @@ use tauri::State;
 use super::commands::belongs_to;
 use super::manager::GitManager;
 use crate::error::{AppError, AppResult};
-use crate::git_store::{GitLocalStore, path_of};
+use crate::git_store::{GitLocalStore, checkout_key, path_of};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -162,7 +162,7 @@ fn folder_name(path: &Path) -> String {
 pub async fn git_repository_children(manager: State<'_, Arc<GitManager>>, local: State<'_, Arc<GitLocalStore>>, repository: String, inside: Option<String>) -> AppResult<Vec<Child>> {
     let root = path_of(&local, &repository)?;
     let folder = match &inside {
-        Some(inside) => belongs_to(&manager, &root, Path::new(inside)).await?,
+        Some(inside) => belongs_to(&manager, &root, Path::new(inside)).await?.0,
         None => root,
     };
     let git = manager.git_for(&folder).await?;
@@ -295,6 +295,8 @@ pub struct ChangedPath {
 pub struct SubmoduleChangesView {
     /// The submodule opened for reading, whose diffs open with `git_commit_diff_open` and `commit` as `range`.
     inner: Option<String>,
+    /// Its `OpenRepo.place`, for its authors' pictures.
+    place: String,
     range: String,
     commits: Vec<git_engine::history::CommitSummary>,
     back: bool,
@@ -311,9 +313,11 @@ pub struct SubmoduleChangesView {
 pub async fn git_submodule_changes(manager: State<'_, Arc<GitManager>>, checkout: String, path: String, old: Option<String>, new: Option<String>) -> AppResult<SubmoduleChangesView> {
     let repo = manager.get(&checkout)?;
     let parent = repo.checkout().clone();
-    let mut view = SubmoduleChangesView { inner: None, range: String::new(), commits: Vec::new(), back: false, files: Vec::new(), missing: Vec::new(), on_remote: false, uncommitted: Vec::new(), set_up: false };
+    let mut view = SubmoduleChangesView { inner: None, place: String::new(), range: String::new(), commits: Vec::new(), back: false, files: Vec::new(), missing: Vec::new(), on_remote: false, uncommitted: Vec::new(), set_up: false };
     let Ok(inner) = parent.submodule_checkout(&path).await else { return Ok(view) };
     view.set_up = true;
+    let place = checkout_key(&repo.repository, Some(&git_engine::submodules::safe_path(parent.root(), &path)?.to_string_lossy()));
+    view.place = place.clone();
     // In the one list the new side is the folder on disk, which is on the commit it has checked out.
     let new = match new {
         Some(new) => Some(new),
@@ -328,11 +332,11 @@ pub async fn git_submodule_changes(manager: State<'_, Arc<GitManager>>, checkout
         view.missing = changes.missing;
         view.on_remote = changes.on_remote;
         view.files = changes.files.iter().map(super::commands::CommitFileRow::of).collect();
-        let id = manager.open_for_reads(inner.clone()).await?;
+        let id = manager.open_for_reads(inner.clone(), place).await?;
         manager.get(&id)?.keep_files(range, Arc::new(CommitFiles { files: changes.files, renames_skipped: false }));
         view.inner = Some(id);
     } else {
-        view.inner = Some(manager.open_for_reads(inner.clone()).await?);
+        view.inner = Some(manager.open_for_reads(inner.clone(), place).await?);
     }
     let snapshot = inner.snapshot();
     view.uncommitted = snapshot.rows(Section::All, 0, usize::MAX).map(|entry| ChangedPath { path: String::from_utf8_lossy(entry.path).into_owned(), change: super::commands::change_of(&entry) }).collect();

@@ -260,7 +260,7 @@ function FileDiff(props: DiffPaneProps) {
     const path = current?.path;
     const own = props.lineMenu;
     if (path && own) return (line: number, _old: number | null, selected: SelectedLines | null) => own(path, line, selected);
-    if (!path || props.of === "stash" || props.of === "compare" || props.of === "request") return undefined;
+    if (!path || (props.of && props.of !== "history")) return undefined;
     if (props.of === "history") {
       const commit = current.commit;
       if (!commit) return undefined;

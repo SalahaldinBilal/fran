@@ -17,7 +17,12 @@ function PublishModal() {
   const forge = useForgeState;
   const tabId = createMemo(() => git.publishFor());
   const shown = createMemo(() => tabId() !== null);
-  const saved = createMemo(() => git.repository(git.tab(tabId() ?? "")?.repositoryId ?? null) ?? null);
+  const place = createMemo(() => git.placeOf(tabId() ?? ""));
+  // A submodule goes by its folder's name, anything else by the repository's.
+  const suggestedName = createMemo(() => {
+    const tab = git.tab(tabId() ?? "");
+    return (tab?.insideKind === "submodule" ? tab.root?.split(/[\\/]/).pop() : git.repository(tab?.repositoryId ?? null)?.name) ?? "";
+  });
   const usable = createMemo(() => forge.accounts().filter(account => !forge.signedOut(account.id)));
   const [accountId, setAccountId] = createSignal("");
   const [name, setName] = createSignal("");
@@ -36,9 +41,9 @@ function PublishModal() {
     return progress ? `${progress.phase} ${progress.percent}%` : "Making the repository";
   });
 
-  createEffect(() => (shown() ? saved()?.id ?? "" : null), (id, before) => {
+  createEffect(() => (shown() ? place() ?? "" : null), (id, before) => {
     if (id === null || (before !== null && before !== undefined)) return;
-    setName(untrack(saved)?.name ?? "");
+    setName(untrack(suggestedName));
     setDescription("");
     setOwner("");
     setPrivateRepo(true);

@@ -64,7 +64,7 @@ function Git(props: { tabId: string }) {
   });
   const requests = useChangeRequestState;
   // The change request view shows once the repository's forge can be read with an account.
-  createEffect(() => (tab()?.checkout ? `${props.tabId}|${tab()?.repositoryId ?? ""}` : null), key => {
+  createEffect(() => (tab()?.checkout ? `${props.tabId}|${git.placeOf(props.tabId) ?? ""}` : null), key => {
     // It reads and writes both states, which an effect's callback can't do.
     if (key) queueMicrotask(() => void requests.ensure(props.tabId));
   });
@@ -278,7 +278,7 @@ function Git(props: { tabId: string }) {
             </div>
             <Show when={tab()?.compare}>
               <div class={[styles.DiffPane, { [styles.Hidden]: view() !== "history" || !comparingRange() || blaming() }]}>
-                <ComparePane tabId={props.tabId} />
+                <ComparePane tabId={props.tabId} of="compare" />
               </div>
             </Show>
             <div class={[styles.DiffPane, { [styles.Hidden]: view() !== "stashes" || blaming() }]}>

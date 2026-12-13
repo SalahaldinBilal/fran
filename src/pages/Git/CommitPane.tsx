@@ -105,7 +105,7 @@ function CommitPane(props: { tabId: string }) {
       {shown => (
         <div class={styles.Commit}>
           <div class={styles.CommitHeader}>
-            <AuthorBadge name={shown().author} email={shown().email} repository={tab()?.repositoryId ?? null} size={32} />
+            <AuthorBadge name={shown().author} email={shown().email} repository={git.placeOf(props.tabId)} size={32} />
             <span ref={fullTextTooltip(subject)} class={styles.CommitTitle}>{subject()}</span>
             <span class={styles.CommitMeta}>
               {shown().author} · {date()} · <span class={styles.CommitId}>{shown().id.slice(0, 7)}</span>

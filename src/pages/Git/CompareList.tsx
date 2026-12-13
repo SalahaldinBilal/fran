@@ -118,7 +118,7 @@ function CompareList(props: { tabId: string }) {
                   const selected = createMemo(() => !showingRange() && commit()?.id === tab()?.commit);
                   return (
                     <div class={[styles.CommitRow, { [styles.Selected]: selected() }]} onMouseDown={() => commit() && git.showCompareCommit(props.tabId, commit()!)}>
-                      <AuthorBadge name={commit()?.author ?? ""} email={commit()?.email ?? ""} repository={tab()?.repositoryId ?? null} />
+                      <AuthorBadge name={commit()?.author ?? ""} email={commit()?.email ?? ""} repository={git.placeOf(props.tabId)} />
                       <span class={styles.CommitText}>
                         <span class={styles.CommitLine}>
                           <span ref={fullTextTooltip(subject)} class={styles.CommitSubject}>{subject()}</span>

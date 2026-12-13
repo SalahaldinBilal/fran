@@ -14,8 +14,9 @@ import Button from "@core/components/Button/Button";
 import PickerPopover, { PickerGroup, PickerItem } from "./PickerPopover";
 import ComparePane from "./ComparePane";
 
-const DEFAULT_BASES = ["main", "master", "develop", "trunk"];
-const RECENT_SHOWN = 5;
+// Tried in this order when the remote doesn't say what its default branch is.
+export const DEFAULT_BASES = ["main", "master", "develop", "trunk"];
+export const RECENT_SHOWN = 5;
 
 // Like GitHub Desktop's preview: what the pushed branch would bring into the base, and the forge's own page to open it.
 function CreateRequestModal() {
@@ -36,13 +37,13 @@ function CreateRequestModal() {
     if (!remote) return [];
     return (tab()?.branches ?? [])
       .filter(branch => branch.remote && branch.name.startsWith(`${remote}/`) && !branch.name.endsWith("/HEAD"))
-      .map(branch => ({ name: branch.name.slice(remote.length + 1), committedAt: branch.committedAt }))
+      .map(branch => ({ name: branch.name.slice(remote.length + 1), committedAt: branch.committedAt, isDefault: branch.isDefault }))
       .filter(branch => branch.name !== upstream()?.branch)
       .sort((a, b) => b.committedAt - a.committedAt);
   });
-  const defaultBase = createMemo(() => DEFAULT_BASES.find(name => bases().some(branch => branch.name === name)) ?? bases()[0]?.name ?? "");
+  const defaultBase = createMemo(() => bases().find(branch => branch.isDefault)?.name ?? DEFAULT_BASES.find(name => bases().some(branch => branch.name === name)) ?? bases()[0]?.name ?? "");
   const base = createMemo(() => picked() ?? defaultBase());
-  const compare = createMemo(() => tab()?.compare ?? null);
+  const compare = createMemo(() => tab()?.incoming ?? null);
   const ahead = createMemo(() => compare()?.result?.aheadTotal ?? 0);
 
   const summary = createMemo(() => {
@@ -70,6 +71,7 @@ function CreateRequestModal() {
   createEffect(tabId, opened => {
     if (!opened) return;
     setPicked(null);
+    git.clearIncoming(opened);
     void git.loadBranches(opened);
   });
 
@@ -85,7 +87,7 @@ function CreateRequestModal() {
   createEffect(range, value => {
     if (!value) return;
     const [opened, into, from] = value.split("\n");
-    git.startCompare(opened, into, from, false);
+    git.showIncoming(opened, into, from);
   });
 
   function openOnForge() {
@@ -134,7 +136,7 @@ function CreateRequestModal() {
       </div>
       <div class={requestStyles.CreatePreview}>
         <div class={requestStyles.CreatePreviewInner}>
-          <Show when={tabId()}>{opened => <ComparePane tabId={opened()} merging />}</Show>
+          <Show when={tabId()}>{opened => <ComparePane tabId={opened()} of="incoming" />}</Show>
         </div>
       </div>
       <Show when={choosing()}>

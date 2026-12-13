@@ -9,9 +9,10 @@ import { copyText } from "@core/helpers/clipboard";
 import { safeInvoke } from "@core/helpers/safeInvoke";
 import { formatAgo } from "@core/helpers";
 import { BranchInfo, TagInfo } from "@core/types";
+import Button from "@core/components/Button/Button";
 import Spinner from "@core/components/Spinner/Spinner";
 import { fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
-import PickerPopover, { PickerGroup, PickerItem } from "./PickerPopover";
+import PickerPopover, { PickerAction, PickerGroup, PickerItem } from "./PickerPopover";
 
 function newestFirst(a: BranchInfo, b: BranchInfo): number {
   return b.committedAt - a.committedAt;
@@ -83,9 +84,9 @@ function BranchPicker(props: { tabId: string }) {
     const into = branch()?.name;
     if (!into) return [];
     return [
-      { label: `Merge into ${into}`, icon: GitMerge, onSelect: () => void git.mergeBranch(props.tabId, name, "merge") },
-      { label: `Squash and merge into ${into}`, icon: Combine, onSelect: () => void git.mergeBranch(props.tabId, name, "squash") },
-      { label: `Rebase ${into} onto ${name}`, icon: ListOrdered, onSelect: () => void git.rebaseOnto(props.tabId, name) },
+      { label: `Merge into ${into}`, icon: GitMerge, onSelect: () => git.openMerge(props.tabId, name) },
+      { label: `Squash and merge into ${into}`, icon: Combine, onSelect: () => git.openMerge(props.tabId, name, "squash") },
+      { label: `Rebase ${into} onto ${name}`, icon: ListOrdered, onSelect: () => git.openMerge(props.tabId, name, "rebase") },
       { separator: true },
     ];
   }
@@ -179,6 +180,16 @@ function BranchPicker(props: { tabId: string }) {
     return [{ title: "Branches", items: localItems }, { title: "Remote only", items: remoteItems }, { title: "Tags", items: tagItems }];
   });
 
+  const actions = createMemo<PickerAction[]>(() => {
+    const into = branch()?.name;
+    return into ? [{ label: `Choose a branch to merge into ${into}`, icon: GitMerge, disabled: branch()?.operation != null, onSelect: () => git.openMerge(props.tabId) }] : [];
+  });
+
+  function newBranch() {
+    setOpen(false);
+    void git.createBranch(props.tabId);
+  }
+
   function openTagMenu(event: MouseEvent, item: TagInfo) {
     const remote = tab()?.remotes?.default;
     useContextMenuState.openContextMenu(event, [
@@ -228,7 +239,13 @@ function BranchPicker(props: { tabId: string }) {
         <PickerPopover
           anchor={button}
           groups={groups()}
-          actions={[{ label: "New branch", icon: GitBranchPlus, onSelect: () => void git.createBranch(props.tabId) }]}
+          actions={actions()}
+          header={
+            <Button variant="subtle" size="sm" tooltip="New branch" style={{ height: "var(--control-height)" }} onClick={newBranch}>
+              <GitBranchPlus size={14} />
+              New
+            </Button>
+          }
           placeholder="Find a branch or tag"
           empty="No branch matches"
           loading={tab()?.branches === null}

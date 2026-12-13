@@ -8,7 +8,7 @@ use tauri::State;
 
 use super::accounts::AccountStore;
 use super::changes::{ChangeEdit, ChangeFilter, ChangeRequest, ChangeRequestDetail, Check, CommentKind, ForgeComment, Label, MergeMethod, MergeRequest, NewChangeRequest, Rerun, ReviewDraft, ReviewThread};
-use super::commands::{Forges, Target, change_target_of, saved};
+use super::commands::{Forges, Target, change_target_of};
 use super::notifications::{ForgeNotification, NotificationReason};
 use super::{Capabilities, Forge};
 use crate::error::{AppError, AppResult};
@@ -23,9 +23,10 @@ pub struct Opened {
     pub target: Target,
 }
 
-/// The forge a repository's change requests are on, signed in with its account.
-pub fn open(forges: &Forges, accounts: &AccountStore, repositories: &RepositoryStore, vault: &Vault, repository: &str) -> AppResult<Opened> {
-    let saved = saved(repositories, repository)?;
+/// The forge a repository's change requests are on, signed in with its account. `place` is an `OpenRepo.place`, like
+/// every `repository` the window sends here.
+pub fn open(forges: &Forges, accounts: &AccountStore, repositories: &RepositoryStore, vault: &Vault, place: &str) -> AppResult<Opened> {
+    let saved = forges.manager.repository_at(repositories, place)?;
     let target = accounts.read(|file| change_target_of(file, &saved))?.ok_or_else(|| AppError::general("This repository's remotes aren't on a forge Fran knows"))?;
     let account = target.account.clone().ok_or_else(|| AppError::general(format!("Sign in to {} first", target.host)))?;
     let forge = forges.forge(target.kind, &target.host, Some(&account), vault)?;
@@ -98,7 +99,7 @@ pub async fn forge_change_request_for_branch(
     branch: String,
 ) -> AppResult<Option<ChangeRequest>> {
     let Ok(opened) = open(&forges, &accounts, &repositories, &vault, &repository) else { return Ok(None) };
-    let saved = saved(&repositories, &repository)?;
+    let saved = forges.manager.repository_at(&repositories, &repository)?;
     let Some(owner) = saved.remotes.iter().find(|known| known.name == remote).and_then(|known| super::repo_ref(&known.url)).map(|found| found.owner) else { return Ok(None) };
     opened.forge.change_request_for_branch(&opened.target.repo, &owner, &branch).await
 }
@@ -200,7 +201,7 @@ pub async fn forge_create_change_request(
     draft: ChangeDraft,
 ) -> AppResult<ChangeRequest> {
     let opened = opened!(forges, accounts, repositories, vault, repository);
-    let saved = saved(&repositories, &repository)?;
+    let saved = forges.manager.repository_at(&repositories, &repository)?;
     let owner = saved
         .remotes
         .iter()

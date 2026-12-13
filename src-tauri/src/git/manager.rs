@@ -27,7 +27,7 @@ use super::tree::TreeCache;
 use super::undo::Journal;
 use crate::error::{AppError, AppResult};
 use crate::forge::accounts::AccountStore;
-use crate::git_store::RepositoryStore;
+use crate::git_store::{Repository, RepositoryStore, remotes_of};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +92,9 @@ pub enum GitEvent {
 
 pub struct OpenRepo {
     pub repository: String,
+    /// What its remotes, tags and forge are known by: the repository's id, a worktree's too, or `checkout_key` of a
+    /// submodule, which has its own.
+    pub place: String,
     pub diffs: Arc<Diffs>,
     pub discarded: Arc<Discarded>,
     /// What goes into the next commit.
@@ -179,6 +182,12 @@ impl OpenRepo {
     /// The list that looked hardest for renames, else a quick one made now. A stash's id gives the stash's files.
     pub async fn any_commit_files(&self, commit: &str) -> AppResult<Arc<CommitFiles>> {
         if let Some(files) = self.stash_files.lock().ok().and_then(|kept| kept.get(commit).cloned()) {
+            return Ok(files);
+        }
+        // Two compared commits, whose list was dropped for newer ones while the window still shows it.
+        if let Some((from, to)) = commit.strip_prefix("compare:").and_then(|range| range.split_once("..")) {
+            let files = Arc::new(self.checkout().files_between(from, to).await?);
+            self.keep_files(commit.to_string(), files.clone());
             return Ok(files);
         }
         let found = [Renames::All, Renames::UpTo(RENAME_LIMIT), Renames::No].into_iter().find_map(|renames| self.kept_files(|(at, how)| at == commit && *how == renames));
@@ -493,7 +502,7 @@ impl GitManager {
         let Some(sources) = &self.authors else {
             return;
         };
-        let repository = sources.repositories.read(|file| file.repositories.iter().find(|saved| saved.id == repo.repository).cloned()).ok().flatten();
+        let repository = self.repository_at(&sources.repositories, &repo.place).ok();
         let accounts = sources.accounts.read(Clone::clone).unwrap_or_default();
         let account = repository.as_ref().and_then(|repository| accounts.account_of(repository)).cloned();
         let key = repository.as_ref().and_then(|repository| accounts.signing_key_for(repository, account.as_ref()));
@@ -521,6 +530,18 @@ impl GitManager {
         for repo in open {
             self.apply_author(&repo).await;
         }
+    }
+
+    /// The repository at an `OpenRepo.place`. A submodule is its parent with its own remotes, and has to be open, so the
+    /// window can't name just any folder.
+    pub fn repository_at(&self, repositories: &RepositoryStore, place: &str) -> AppResult<Repository> {
+        let id = place.split_once('|').map_or(place, |(id, _)| id);
+        let mut found = repositories.read(|file| file.repositories.iter().find(|saved| saved.id == id).cloned())?.ok_or_else(|| AppError::not_found("This repository is gone"))?;
+        if id != place {
+            let open = self.lock()?.values().find(|repo| repo.place == place).cloned();
+            found.remotes = remotes_of(open.ok_or_else(|| AppError::not_found("This submodule isn't open anymore"))?.checkout());
+        }
+        Ok(found)
     }
 
     fn journal_of(&self, key: &str) -> SharedJournal {
@@ -567,7 +588,7 @@ impl GitManager {
 
     /// Shows the list saved the last time at once, then asks git and follows changes on disk.
     /// `selection` names what's checked, which a worktree or submodule keeps apart from its repository's.
-    pub async fn open(&self, repository: String, selection: &str, path: &Path, events: Channel<GitEvent>) -> AppResult<(String, Arc<OpenRepo>)> {
+    pub async fn open(&self, repository: String, place: String, selection: &str, path: &Path, events: Channel<GitEvent>) -> AppResult<(String, Arc<OpenRepo>)> {
         let checkout = Checkout::open(self.git_for(path).await?, path).await?;
         let key = folder_key(checkout.root());
         let saved_at = self.data_dir.join("git_cache").join(format!("{key}.status"));
@@ -592,7 +613,7 @@ impl GitManager {
             journal_changes: journal_changes.subscribe(),
         };
         let forwarding = tauri::async_runtime::spawn(follow(following, events, saved_at));
-        let repo = Arc::new(OpenRepo { repository, diffs, discarded, selection, journal, journal_changes, current, fresh, _watching: watching, forwarding,
+        let repo = Arc::new(OpenRepo { repository, place, diffs, discarded, selection, journal, journal_changes, current, fresh, _watching: watching, forwarding,
             commit_files: Mutex::new(VecDeque::new()),
             stash_files: Mutex::new(HashMap::new()),
             history: AsyncMutex::new(None),
@@ -610,13 +631,14 @@ impl GitManager {
 
     /// A checkout opened only to read from, like a submodule whose changes the parent shows. Nothing watches it, and
     /// nothing it does is kept for Undo.
-    pub async fn open_for_reads(&self, checkout: Arc<Checkout>) -> AppResult<String> {
+    pub async fn open_for_reads(&self, checkout: Arc<Checkout>, place: String) -> AppResult<String> {
         checkout.refresh().await?;
         let key = folder_key(checkout.root());
         let diffs = Diffs::new(checkout.clone());
         let current = Arc::new(Mutex::new((1, checkout.snapshot())));
         let repo = Arc::new(OpenRepo {
             repository: String::new(),
+            place,
             diffs,
             discarded: Arc::new(Discarded::new(self.data_dir.join("git_discarded").join(&key))),
             selection: Arc::default(),
@@ -809,5 +831,37 @@ async fn follow(following: Following, events: Channel<GitEvent>, saved_at: PathB
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::commands::{compare_ids, open_checkout};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_comparisons_files_still_open_after_many_others_were_looked_at() {
+        let dir = std::env::temp_dir().join(format!("fran-compared-{}", uuid::Uuid::new_v4()));
+        let app = dir.join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        let manager = GitManager::new(dir.join("data"));
+        let git = manager.git().await.unwrap();
+        git.command(&app).args(["init", "--quiet"]).run().await.unwrap();
+        let mut commits = Vec::new();
+        for at in 0..=KEPT_COMMITS + 2 {
+            std::fs::write(app.join(format!("{at}.txt")), "text\n").unwrap();
+            git.command(&app).args(["add", "--all"]).run().await.unwrap();
+            git.command(&app).args(["-c", "user.name=Fran", "-c", "user.email=fran@corp.example", "commit", "--quiet", "--no-gpg-sign", "-m", "Add a file"]).run().await.unwrap();
+            commits.push(git.command(&app).args(["rev-parse", "HEAD"]).text().await.unwrap().trim().to_string());
+        }
+        let (_, repo) = open_checkout(&manager, app, "r1", None, Channel::new(|_| Ok(()))).await.unwrap();
+        for other in &commits[1..] {
+            compare_ids(&repo, commits[0].clone(), other.clone(), false).await.unwrap();
+        }
+
+        let files = repo.any_commit_files(&format!("compare:{}..{}", commits[0], commits[1])).await.unwrap();
+        assert_eq!(files.files.iter().map(|file| file.path.as_slice()).collect::<Vec<_>>(), [b"1.txt"]);
+        manager.close_all();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

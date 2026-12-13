@@ -35,11 +35,16 @@ function WorktreeModal() {
   const [existing, setExisting] = createSignal("");
   const [typedFolder, setTypedFolder] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
-  const branch = createMemo(() => (mode() === "new" || target()?.stash ? name().trim() : existing()));
+  // Null while an existing branch is picked.
+  const named = createMemo(() => {
+    const current = target();
+    return current && (mode() === "new" || current.stash) ? git.checkBranchName(current.tabId, name()) : null;
+  });
+  const branch = createMemo(() => named()?.value ?? existing());
   // Until it's typed in, the folder follows the branch: next to the repository, named after both.
   const folder = createMemo(() => typedFolder() ?? suggested(branch()));
   const branchItems = createMemo<SelectItem<string>[]>(() => (tab()?.branches ?? []).filter(item => !item.remote && !item.current).map(item => ({ value: item.name, label: item.name })));
-  const ready = createMemo(() => !saving() && branch() !== "" && folder().trim() !== "");
+  const ready = createMemo(() => !saving() && branch() !== "" && !named()?.problem && folder().trim() !== "");
   // The folder picker only knows this computer's folders.
   const onHost = createMemo(() => sshFolder(tab()?.root) !== null);
 
@@ -123,7 +128,7 @@ function WorktreeModal() {
             </Field>
           }
         >
-          <Field label="New branch" hint={target()?.stash ? undefined : "Starts where this branch is now."}>
+          <Field label="New branch" hint={named()?.note ?? (target()?.stash ? undefined : "Starts where this branch is now.")} error={!saving() && (named()?.problem ?? undefined)}>
             <Input value={name()} onValue={setName} placeholder="fix-login" mono autofocus />
           </Field>
         </Show>

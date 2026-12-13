@@ -32,6 +32,7 @@ import StashModal from "./pages/Git/StashModal";
 import RebasePlanModal from "./pages/Git/RebasePlanModal";
 import WorktreeModal from "./pages/Git/WorktreeModal";
 import CreateRequestModal from "./pages/Git/CreateRequestModal";
+import MergeModal from "./pages/Git/MergeModal";
 import MergeRequestModal from "./pages/Git/MergeRequestModal";
 import RepositorySettingsModal from "./pages/Git/RepositorySettingsModal";
 import AddRepositoriesModal from "./pages/Git/AddRepositoriesModal";
@@ -506,6 +507,7 @@ function App() {
       <RebasePlanModal />
       <WorktreeModal />
       <CreateRequestModal />
+      <MergeModal />
       <MergeRequestModal />
       <RepositorySettingsModal />
       <AddRepositoriesModal />

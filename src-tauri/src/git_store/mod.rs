@@ -90,16 +90,16 @@ pub struct GitLocalFile {
     /// Folders open in the changes tree, every other one is closed. By repository id, or `<id>|<folder>` for a worktree
     /// or submodule.
     pub open_folders: HashMap<String, Vec<String>>,
-    /// Tags deleted here that the remote still had, by repository id, taken off it with the next push.
+    /// Tags deleted here that the remote still had, by `OpenRepo.place`, taken off it with the next push.
     pub tag_deletions: HashMap<String, Vec<String>>,
-    /// Tags whose changes stay on this computer, never pushed or deleted on the remote, by repository id.
+    /// Tags whose changes stay on this computer, never pushed or deleted on the remote, by `OpenRepo.place`.
     pub local_tags: HashMap<String, Vec<String>>,
     /// The terminal picked in Settings. None opens the first one found.
     pub terminal: Option<String>,
     pub custom_terminals: Vec<CustomTerminal>,
     /// Each repository's own terminal, by repository id.
     pub repository_terminals: HashMap<String, String>,
-    /// Reviews being written, by `<repository id>#<number>`, until they're submitted.
+    /// Reviews being written, by `<OpenRepo.place>#<number>`, until they're submitted.
     pub review_drafts: HashMap<String, SavedReview>,
 }
 
@@ -176,11 +176,12 @@ fn folder_name(root: &Path) -> String {
     root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| root.to_string_lossy().into_owned())
 }
 
-fn remotes_of(checkout: &Checkout) -> Vec<RepositoryRemote> {
+pub fn remotes_of(checkout: &Checkout) -> Vec<RepositoryRemote> {
     checkout.remotes().into_iter().map(|remote| RepositoryRemote { name: remote.name, url: git_engine::repository::without_login(&remote.url) }).collect()
 }
 
-/// Keeps a repository's remotes as the checkout has them, so another computer can clone it. Saves only on a change.
+/// Keeps a repository's remotes as the checkout has them, so another computer can clone it. Saves only on a change, and
+/// nothing for the place of a submodule, which no saved repository has as its id.
 pub fn note_remotes(repositories: &RepositoryStore, id: &str, checkout: &Checkout) -> AppResult<()> {
     let remotes = remotes_of(checkout);
     let changed = repositories.read(|file| file.repositories.iter().any(|repository| repository.id == id && repository.remotes != remotes))?;
@@ -359,9 +360,9 @@ pub async fn git_set_auto_fetch(repositories: State<'_, Arc<RepositoryStore>>, i
 pub fn forget_local(file: &mut GitLocalFile, id: &str) {
     file.paths.remove(id);
     let inside = format!("{id}|");
-    file.open_folders.retain(|key, _| key != id && !key.starts_with(&inside));
-    file.tag_deletions.remove(id);
-    file.local_tags.remove(id);
+    for kept in [&mut file.open_folders, &mut file.tag_deletions, &mut file.local_tags] {
+        kept.retain(|key, _| key != id && !key.starts_with(&inside));
+    }
     file.repository_editors.remove(id);
     file.repository_terminals.remove(id);
     file.speedups_declined.retain(|declined| declined != id);
@@ -378,15 +379,15 @@ pub fn move_local(file: &mut GitLocalFile, from: &str, to: &str) {
         }
     }
     moved(&mut file.paths, from, to);
-    moved(&mut file.tag_deletions, from, to);
-    moved(&mut file.local_tags, from, to);
     moved(&mut file.repository_editors, from, to);
     moved(&mut file.repository_terminals, from, to);
     let inside = format!("{from}|");
-    let kept: Vec<String> = file.open_folders.keys().filter(|key| *key == from || key.starts_with(&inside)).cloned().collect();
-    for key in kept {
-        let renamed = format!("{to}{}", &key[from.len()..]);
-        moved(&mut file.open_folders, &key, &renamed);
+    for map in [&mut file.open_folders, &mut file.tag_deletions, &mut file.local_tags] {
+        let kept: Vec<String> = map.keys().filter(|key| *key == from || key.starts_with(&inside)).cloned().collect();
+        for key in kept {
+            let renamed = format!("{to}{}", &key[from.len()..]);
+            moved(map, &key, &renamed);
+        }
     }
     for declined in file.speedups_declined.iter_mut().filter(|declined| *declined == from) {
         *declined = to.to_string();

@@ -505,8 +505,9 @@ pub async fn git_publish(
     let made = create_repository(&forges, &accounts, &vault, &request.account, &request.repository).await?;
     repo.checkout().add_remote("origin", &made.clone_url).await?;
     manager.config_changed(repo.checkout().common_dir()).await;
-    note_remotes(&repositories, &repo.repository, repo.checkout())?;
-    let (id, account) = (repo.repository.clone(), request.account.clone());
+    // A submodule's place is no saved repository's id, so its parent's remotes and account stay.
+    note_remotes(&repositories, &repo.place, repo.checkout())?;
+    let (id, account) = (repo.place.clone(), request.account.clone());
     repositories.update(move |file| {
         if let Some(saved) = file.repositories.iter_mut().find(|saved| saved.id == id) {
             saved.account = Some(account);
@@ -515,7 +516,8 @@ pub async fn git_publish(
     })?;
     let (cancel, _running) = asks.start(request.operation);
     let progress = progress_to(Some(events.clone()));
-    let access = asks.access(&made.clone_url, Some(&repo.repository));
+    let mut access = asks.access(&made.clone_url, Some(&repo.repository));
+    access.login = asks.access_as(&made.clone_url, Some(&request.account)).login;
     let options = PushOptions { remote: Some("origin".to_string()), ..PushOptions::default() };
     asked(&asks, Some(events), cancel, access, async |asking| repo.checkout().push(options, asking, progress).await).await?;
     Ok(remotes_info(&repo))

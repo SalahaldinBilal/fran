@@ -234,7 +234,11 @@ function useForgeStateInner() {
     if (!repository) return Promise.resolve(null);
     let found = infos.get(repository);
     if (!found) {
-      found = safeInvoke("forge_info", { repository }).catch(() => null);
+      found = safeInvoke("forge_info", { repository }).catch(() => {
+        // A submodule's fails while it isn't open, so it's asked again.
+        infos.delete(repository);
+        return null;
+      });
       infos.set(repository, found);
     }
     return found;
@@ -334,9 +338,9 @@ function useForgeStateInner() {
     return null;
   }
 
-  async function fork(repository: string): Promise<boolean> {
+  async function fork(repository: string, checkout: string | null): Promise<boolean> {
     try {
-      const made = await safeInvoke("forge_fork", { repository });
+      const made = await safeInvoke("forge_fork", { repository, checkout });
       forgetInfo(repository);
       pushToast(`Forked to ${made.owner}/${made.name}. It's origin now, and the original is upstream.`, "success");
       return true;

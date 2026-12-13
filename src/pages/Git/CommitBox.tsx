@@ -44,15 +44,15 @@ function CommitBox(props: { tabId: string }) {
     return busy?.kind === "commit" ? busy.label : null;
   });
   const branchName = createMemo(() => status()?.branch.name ?? "detached HEAD");
-  const repositoryId = createMemo(() => tab()?.repositoryId ?? null);
-  const mentions = createMentions(repositoryId);
+  const place = createMemo(() => git.placeOf(props.tabId));
+  const mentions = createMentions(place);
   let summaryField: HTMLInputElement | undefined;
 
   // What the forge says about the branch, asked again when the branch or its repository changes.
   const [access, setAccess] = createSignal<BranchAccess | null>(null);
   // A string, so a status refresh that keeps the branch asks nothing.
   const accessKey = createMemo(() => {
-    const repository = repositoryId();
+    const repository = place();
     const branch = status()?.branch.name;
     return repository && branch ? `${useForgeState.accounts().map(account => account.id).join(",")}\n${repository}\n${branch}` : "";
   });

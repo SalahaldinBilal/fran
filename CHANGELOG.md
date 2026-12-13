@@ -6,9 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- "Choose a branch to merge into" in the branch list opens a dialog where you pick a branch or tag and see how many commits it brings, which files will conflict and the diff of every file it changed. It can also squash, or rebase your branch onto the picked one. The branch menus' merge, squash and rebase open it too.
+
+### Changed
+
+- A branch name can be typed with spaces and other characters git refuses. The dialog shows the name it will get, and says when a name is taken before anything is stashed or created.
+- Applying a stash that was made on another branch asks first.
+- "New branch" is next to the search in the branch list.
+- A submodule's change lists its commits with their authors, and picking one shows only that commit's files. File names are no longer cut off by long folders, and clicking a commit id copies it.
+- Opening a repository from Home while a tab only has one of its submodules open makes a new tab.
+
 ### Fixed
 
 - Opening a pull request failed with an error from GitHub, and so did loading its review comments.
+- With a submodule open, pull requests, branch rules, mentions, forking, publishing and the repository menu's GitHub items were the parent repository's. They are the submodule's own.
+- Commits in a submodule are made as the account for its own remote, not the parent's.
+- Deleting a tag in a submodule could also delete the parent's tag of that name with its next push, and the other way round.
+- Forking from a worktree made the main folder's branch follow the fork. The branch you have open does.
+- Forking from the repository menu didn't make the current branch push to your copy.
+- Opening a submodule from its change didn't work for repositories on an SSH host.
+- A new pull request starts with the repository's real default branch, not the first of main, master, develop or trunk.
+- Starting a new pull request replaced the comparison open in History.
+- Files of a comparison in History stopped opening after you looked at 8 other comparisons or stashes.
+- In the branch list, the last branch pointed at stayed marked while the mouse was on the button below the list.
 
 ## [0.5.4] - 2026-12-09
 

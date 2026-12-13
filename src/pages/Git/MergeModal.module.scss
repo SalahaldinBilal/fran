@@ -1,0 +1,112 @@
+// Out to the dialog's edges, under its header.
+.Body {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  height: min(660px, 72vh);
+  margin: 0 -18px -18px;
+  border-top: 1px solid var(--border);
+}
+
+.Side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+
+.Search {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.List {
+  flex: 1;
+  padding: 4px;
+}
+
+// Placed, so the diff's own size never stretches the dialog.
+.Files {
+  position: relative;
+  overflow: hidden;
+}
+
+.FilesInner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.Row {
+  &:hover {
+    background-color: var(--surface-hover);
+  }
+
+  &.Picked {
+    background-color: var(--surface-active);
+  }
+}
+
+.Footer {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 10px;
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  background-color: var(--bg-sunken);
+}
+
+// As tall as its longest text usually is, so the list above doesn't move when another branch is picked.
+.Summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 84px;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  line-height: 1.45;
+  text-align: center;
+  overflow-wrap: anywhere;
+
+  b {
+    color: var(--text-strong);
+    font-weight: 600;
+  }
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
+.Fine {
+  color: var(--success);
+}
+
+.Warning {
+  color: var(--warning);
+}
+
+.Problem {
+  color: var(--danger);
+}
+
+// One button in two parts.
+.Buttons {
+  display: flex;
+  gap: 1px;
+
+  .Go {
+    flex: 1;
+    min-width: 0;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .More {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+}

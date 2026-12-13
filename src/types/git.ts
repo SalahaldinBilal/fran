@@ -140,6 +140,9 @@ export type GitOperation = {
 
 export type MergeHow = "merge" | "squash";
 
+// What the merge dialog can do with the branch picked in it.
+export type JoinHow = MergeHow | "rebase";
+
 export type MergePreview = {
   incoming: number,
   outgoing: number,
@@ -348,6 +351,8 @@ export type BranchInfo = {
   remote: boolean,
   upstream: string | null,
   current: boolean,
+  // A remote's default branch, or the local one of that name.
+  isDefault: boolean,
   commit: string,
   committedAt: number,
   subject: string,
@@ -382,6 +387,8 @@ export type WorktreeStart =
 export type SubmoduleChanges = {
   // The submodule opened for reading. Its diffs open with `git_commit_diff_open` and `range` as the commit.
   inner: string | null,
+  // Like `gitState.placeOf`, for its authors' pictures.
+  place: string,
   range: string,
   commits: CommitSummary[],
   // It went back, so `commits` were dropped.

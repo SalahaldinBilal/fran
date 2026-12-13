@@ -19,6 +19,7 @@ export type CheckLog = { job: number, name: string, text: string | null, error: 
 
 // The change request view of one Git tab.
 export type RequestsTab = {
+  // From `gitState.placeOf`, so a submodule has its own.
   repositoryId: string | null,
   // Null while it's asked, and when the repository isn't on a forge an account can read.
   info: ChangesInfo | null,
@@ -117,14 +118,12 @@ function useChangeRequestStateInner() {
     });
   }
 
-  function repositoryOf(tabId: string): string | null {
-    return git.tab(tabId)?.repositoryId ?? null;
-  }
-
   // Asked when the tab shows another repository. The view only shows once there's a forge to ask.
   async function ensure(tabId: string) {
-    const repositoryId = repositoryOf(tabId);
+    const repositoryId = git.placeOf(tabId);
     const current = tab(tabId);
+    // Rust only knows a submodule while it's open. The Git tab asks again once it is.
+    if (git.tab(tabId)?.insideKind === "submodule" && !git.tab(tabId)?.checkout) return;
     if (current && current.repositoryId === repositoryId) return;
     setStore(state => {
       const fresh = emptyRequests(repositoryId);
@@ -612,7 +611,7 @@ function useChangeRequestStateInner() {
 
   // The open change request of the tab's branch, asked again at most once a minute per branch.
   function forBranch(tabId: string): ChangeRequest | null | undefined {
-    const repository = repositoryOf(tabId);
+    const repository = git.placeOf(tabId);
     const upstream = upstreamOf(tabId);
     if (!repository || !upstream) return null;
     const key = `${repository}|${upstream.remote}/${upstream.branch}`;
@@ -640,9 +639,8 @@ function useChangeRequestStateInner() {
 
   // Opens a change request from a notification or a link: its repository's tab, the view, and the change request.
   async function show(repositoryId: string, number: number) {
-    await git.openGit(repositoryId);
-    const tabId = Object.values(git.store.tabs).find(item => item.repositoryId === repositoryId)?.id;
-    if (!tabId) return;
+    const tabId = await git.openGit(repositoryId);
+    if (git.placeOf(tabId) !== repositoryId) return;
     await ensure(tabId);
     git.setView(tabId, "requests");
     if (!tab(tabId)?.list) void loadList(tabId);

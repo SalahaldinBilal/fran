@@ -9,16 +9,20 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
+use tauri::ipc::Channel;
 use zeroize::Zeroizing;
 
 use super::accounts::{AccountsFile, login_for, same_host};
 use super::changes::{ChangeFilter, ChangeState, CheckStatus, ChecksState, EventKind, LineComment, MergeMethod, Mergeable, ReviewDraft, ReviewEvent, ReviewState, Side, TimelineItem};
+use super::commands::change_target_of;
 use super::github::{self, Endpoints, GitHub, Poll, avatar_url, iso_millis};
 use super::http::Kept;
 use super::notifications::{NotificationReason, Poller};
 use super::{Forge, RepoRef, SigningKeyAdded};
 use crate::error::ErrorDetail;
-use crate::git_store::{Repository, RepositoryRemote};
+use crate::git::commands::{delete_tag, open_checkout, pending_tags};
+use crate::git::manager::GitManager;
+use crate::git_store::{GitLocalStore, Repository, RepositoryRemote, RepositoryStore};
 use crate::vault::Vault;
 
 const TOKEN: &str = "gho_fake_token_123";
@@ -558,6 +562,65 @@ fn repository_on(url: &str) -> Repository {
         account: None,
         connect_through: None,
     }
+}
+
+#[tokio::test]
+async fn a_submodule_has_its_own_forge_account_and_tags_and_a_worktree_shares_its_repositorys() {
+    let dir = std::env::temp_dir().join(format!("fran-places-{}", uuid::Uuid::new_v4()));
+    let (app, lib, tree) = (dir.join("app"), dir.join("app").join("vendor").join("lib"), dir.join("app-fix"));
+    let manager = GitManager::new(dir.join("data"));
+    let git = manager.git().await.unwrap();
+    for (folder, url) in [(&app, "https://github.com/fran/app.git"), (&lib, "git@git.corp.example:team/lib.git")] {
+        std::fs::create_dir_all(folder).unwrap();
+        for args in [
+            &["init", "--quiet"][..],
+            &["remote", "add", "origin", url],
+            &["-c", "user.name=Fran", "-c", "user.email=fran@corp.example", "commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "Start"],
+            &["tag", "--no-sign", "v1"],
+        ] {
+            git.command(folder).args(args).run().await.unwrap();
+        }
+    }
+    git.command(&app).args(["worktree", "add", "--quiet", "-b", "fix", "../app-fix"]).run().await.unwrap();
+
+    let repositories = RepositoryStore::load(dir.join("repositories.json"));
+    let saved = repository_on("https://github.com/fran/app.git");
+    repositories
+        .update(|file| {
+            file.repositories.push(Repository { account: Some("home".into()), ..saved });
+            Ok(())
+        })
+        .unwrap();
+    let events = || Channel::new(|_| Ok(()));
+    let lib_folder = lib.to_string_lossy().into_owned();
+    let (_, parent) = open_checkout(&manager, app.clone(), "r1", None, events()).await.unwrap();
+    let (lib_id, submodule) = open_checkout(&manager, app.clone(), "r1", Some(&lib_folder), events()).await.unwrap();
+    let (_, worktree) = open_checkout(&manager, app.clone(), "r1", Some(&tree.to_string_lossy()), events()).await.unwrap();
+
+    let accounts = account_file();
+    let target = |place: &str| {
+        let found = change_target_of(&accounts, &manager.repository_at(&repositories, place).unwrap()).unwrap();
+        (found.host, found.repo.owner, found.repo.name, found.account.map(|account| account.id))
+    };
+    let parents = ("github.com".to_string(), "fran".to_string(), "app".to_string(), Some("home".to_string()));
+    assert_eq!(target(&submodule.place), ("git.corp.example".into(), "team".into(), "lib".into(), Some("corp".into())));
+    assert_eq!(target(&parent.place), parents);
+    assert_eq!(target(&worktree.place), parents);
+
+    let local = GitLocalStore::load(dir.join("git_local.json"));
+    for repo in [&parent, &submodule] {
+        *repo.remote_tags.lock().unwrap() = Some(["v1".to_string()].into());
+    }
+    delete_tag(&submodule, &local, "v1".into(), false).await.unwrap();
+    git.command(&app).args(["tag", "--delete", "v1"]).run().await.unwrap();
+    assert_eq!(pending_tags(&submodule, &local).await.unwrap().1, ["v1"]);
+    assert!(pending_tags(&parent, &local).await.unwrap().1.is_empty(), "the parent's own v1 was deleted in a terminal, so only the submodule's push may take one off a remote");
+
+    manager.close(&lib_id).await.unwrap();
+    assert!(manager.repository_at(&repositories, &submodule.place).is_err(), "a submodule that isn't open");
+    assert!(manager.repository_at(&repositories, &format!("r1|{}", dir.display())).is_err(), "a folder the window made up");
+    manager.close_all();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
