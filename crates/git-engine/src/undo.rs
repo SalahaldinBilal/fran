@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::checkout::Checkout;
 use crate::discarded::Discarded;
 use crate::error::{GitError, GitResult};
+use crate::message::CommitMessage;
 use crate::paths::{absolute, is_within, nul_list};
 use crate::tags::Tag;
 
@@ -108,9 +109,9 @@ pub enum Step {
 #[serde(rename_all = "camelCase")]
 pub struct Undone {
     /// The message of an undone commit, for the commit box.
-    pub message: Option<String>,
+    pub message: Option<CommitMessage>,
     /// The message of a commit made again, to take out of the commit box when it's still there.
-    pub committed: Option<String>,
+    pub committed: Option<CommitMessage>,
 }
 
 fn shown(path: &[u8]) -> String {
@@ -357,7 +358,8 @@ impl Checkout {
                     Ok(Head::Detached { commit }) => Head::Detached { commit },
                     _ => head,
                 };
-                let undone = if redoing { Undone { message: None, committed: Some(message.clone()) } } else { Undone { message: Some(message.clone()), committed: None } };
+                let written = Some(CommitMessage::of(&message));
+                let undone = if redoing { Undone { message: None, committed: written } } else { Undone { message: written, committed: None } };
                 let back = Step::Commit { head, expected: index.clone().or(before.clone()), before: after, after: before, index: now, paths, message, amend, redoing: !redoing };
                 Ok((undone, Some(back)))
             }
@@ -502,7 +504,7 @@ mod tests {
     }
 
     fn message(text: &str) -> CommitOptions {
-        CommitOptions { message: text.into(), amend: false, sign_off: false, skip_hooks: false }
+        CommitOptions { message: text.into(), ..Default::default() }
     }
 
     fn kept(repo: &TestRepo) -> Arc<Discarded> {
@@ -527,13 +529,13 @@ mod tests {
         assert_eq!(step.label(), "commit \"Fix the thing\"");
         let (undone, redo) = checkout.undo(step, kept(&repo)).await.unwrap();
 
-        assert_eq!(undone.message.as_deref(), Some("Fix the thing\n\nWith a body"));
+        assert_eq!(undone.message.unwrap().text, "Fix the thing\n\nWith a body");
         assert_eq!(repo.git(&["log", "--format=%s"]).await.trim(), "first");
         assert_eq!(letters(&checkout), before);
         assert_eq!(repo.git(&["show", ":b.txt"]).await, "staged in a terminal\n");
 
         let (redone, undo_again) = checkout.undo(redo.unwrap(), kept(&repo)).await.unwrap();
-        assert_eq!(redone.committed.as_deref(), Some("Fix the thing\n\nWith a body"));
+        assert_eq!(redone.committed.unwrap().text, "Fix the thing\n\nWith a body");
         assert_eq!(repo.git(&["rev-parse", "HEAD"]).await.trim(), commit.to_string());
         assert!(checkout.snapshot().is_empty());
         checkout.undo(undo_again.unwrap(), kept(&repo)).await.unwrap();
@@ -600,7 +602,7 @@ mod tests {
         let second = repo.git(&["rev-parse", "HEAD"]).await.trim().to_string();
         repo.write("a.txt", "c\n");
         let checkout = open(&repo).await;
-        let options = CommitOptions { message: "second, amended".into(), amend: true, sign_off: false, skip_hooks: false };
+        let options = CommitOptions { message: "second, amended".into(), amend: true, ..Default::default() };
         let (_, step) = checkout.commit(options, whole(&["a.txt"])).await.unwrap();
         checkout.undo(step, kept(&repo)).await.unwrap();
         assert_eq!(repo.git(&["rev-parse", "HEAD"]).await.trim(), second);

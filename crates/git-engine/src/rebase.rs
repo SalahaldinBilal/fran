@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(listed, ["x.txt", "y.txt"]);
 
         for path in ["x.txt", "y.txt"] {
-            let options = CommitOptions { message: format!("add {path}"), amend: false, sign_off: false, skip_hooks: false };
+            let options = CommitOptions { message: format!("add {path}"), ..Default::default() };
             checkout.commit(options, Picked { whole: vec![path.as_bytes().to_vec()], parts: Vec::new() }).await.unwrap();
         }
         let outcome = checkout.continue_operation(Vec::new(), Some(helper)).await.unwrap();

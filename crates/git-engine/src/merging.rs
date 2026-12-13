@@ -385,7 +385,7 @@ mod tests {
     }
 
     fn commit_of(message: &str, paths: &[&str]) -> (CommitOptions, Picked) {
-        (CommitOptions { message: message.into(), amend: false, sign_off: false, skip_hooks: false }, Picked { whole: paths.iter().map(|path| path.as_bytes().to_vec()).collect(), parts: Vec::new() })
+        (CommitOptions { message: message.into(), ..Default::default() }, Picked { whole: paths.iter().map(|path| path.as_bytes().to_vec()).collect(), parts: Vec::new() })
     }
 
     async fn diverged() -> TestRepo {

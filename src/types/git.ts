@@ -210,9 +210,9 @@ export type Speedups = { untrackedCache: boolean, fileMonitor: boolean | null };
 
 export type GitUndone = {
   // An undone commit's message, for the commit box.
-  message: string | null,
+  message: CommitMessage | null,
   // A commit made again, whose message leaves the commit box if it's still there.
-  committed: string | null,
+  committed: CommitMessage | null,
 };
 
 export type GitEvent =
@@ -348,6 +348,7 @@ export type LinesAction = "stage" | "unstage" | "discard";
 
 export type CommitOptions = {
   message: string,
+  coAuthors: Person[],
   amend: boolean,
   signOff: boolean,
   skipHooks: boolean,
@@ -447,11 +448,18 @@ export type TagList = { tags: TagInfo[], signByDefault: boolean, deleting: strin
 // A message makes it annotated, and signing needs one.
 export type NewTag = { name: string, commit: string, message: string | null, sign: boolean };
 
+export type Person = { name: string, email: string };
+
+// `text` is without the co-authors.
+export type CommitMessage = { text: string, coAuthors: Person[] };
+
 export type CommitSummary = {
   id: string,
   parents: string[],
   author: string,
   email: string,
+  // Each once, never the author.
+  coAuthors: Person[],
   authoredAt: number,
   subject: string,
 };

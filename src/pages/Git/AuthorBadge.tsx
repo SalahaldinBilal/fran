@@ -1,6 +1,10 @@
 import styles from "./Git.module.scss";
 import { Show, createMemo } from "solid-js";
 import useForgeState from "@core/states/forgeState";
+import { wordsIn } from "@core/helpers/git/commitSearch";
+import Highlight from "@core/components/Highlight/Highlight";
+import { tooltip } from "@core/components/Tooltip/Tooltip";
+import { CommitSummary, Person } from "@core/types";
 
 function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -31,6 +35,43 @@ function AuthorBadge(props: { name: string, email: string, repository: string | 
       <Show when={picture()} fallback={initials()}>
         {url => <img class={styles.AuthorPicture} src={url()} alt="" draggable={false} />}
       </Show>
+    </span>
+  );
+}
+
+type Authored = Pick<CommitSummary, "author" | "email" | "coAuthors">;
+
+function peopleOf(commit: Authored): Person[] {
+  return [{ name: commit.author, email: commit.email }, ...commit.coAuthors];
+}
+
+// A commit's author, with the co-author or how many there are over it. Takes one badge's room either way, so the text
+// next to it lines up with the other rows.
+export function AuthorBadges(props: { commit: Authored, repository: string | null, size?: number }) {
+  const others = createMemo(() => props.commit.coAuthors);
+  const size = createMemo(() => props.size ?? 28);
+  const badgeSize = createMemo(() => (others().length > 0 ? Math.round(size() * 0.62) : size()));
+  return (
+    <span class={[styles.AuthorBadges, { [styles.Several]: others().length > 0 }]} style={{ "--room": `${size()}px`, "--badge": `${badgeSize()}px` }}>
+      <AuthorBadge name={props.commit.author} email={props.commit.email} repository={props.repository} size={badgeSize()} />
+      <Show when={others().length > 1} fallback={<Show when={others()[0]}>{other => <AuthorBadge name={other().name} email={other().email} repository={props.repository} size={badgeSize()} />}</Show>}>
+        <span class={[styles.AuthorBadge, styles.MoreAuthors]}>+{others().length}</span>
+      </Show>
+    </span>
+  );
+}
+
+// "Ana", "Ana and Ben" or "Ana and 2 others", with every name in the tooltip. `query` marks what a search found.
+export function AuthorNames(props: { commit: Authored, query?: string }) {
+  const text = createMemo(() => {
+    const { author, coAuthors } = props.commit;
+    if (coAuthors.length === 0) return author;
+    return `${author} and ${coAuthors.length === 1 ? coAuthors[0].name : `${coAuthors.length} others`}`;
+  });
+  const everyone = createMemo(() => (props.commit.coAuthors.length > 0 ? peopleOf(props.commit).map(person => person.name).join("\n") : undefined));
+  return (
+    <span ref={tooltip(everyone)}>
+      <Highlight text={text()} query={wordsIn(props.query ?? "", text())} />
     </span>
   );
 }

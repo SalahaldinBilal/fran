@@ -4,9 +4,7 @@ use serde::Serialize;
 
 use crate::checkout::Checkout;
 use crate::error::GitResult;
-use crate::history::CommitSummary;
-
-const SEPARATOR: char = '\u{1f}';
+use crate::history::{CommitSummary, parse_summary, summary_format};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,16 +34,9 @@ fn moved_at(selector: &str) -> Option<i64> {
 }
 
 fn parse(record: &str) -> Option<ReflogEntry> {
-    let mut parts = record.trim_start_matches('\n').splitn(8, SEPARATOR);
-    let id = parts.next()?.trim().to_string();
-    let parents = parts.next()?.split_whitespace().map(str::to_string).collect();
-    let author = parts.next()?.to_string();
-    let email = parts.next()?.to_string();
-    let authored_at = parts.next()?.parse().ok()?;
-    let moved_at = moved_at(parts.next()?)?;
-    let (action, note) = split_note(parts.next()?);
-    let subject = parts.next().unwrap_or_default().trim_end_matches('\n').to_string();
-    Some(ReflogEntry { commit: CommitSummary { id, parents, author, email, authored_at, subject }, moved_at, action, note })
+    let (commit, [selector, note]) = parse_summary(record)?;
+    let (action, note) = split_note(note);
+    Some(ReflogEntry { commit, moved_at: moved_at(selector)?, action, note })
 }
 
 impl Checkout {
@@ -54,14 +45,14 @@ impl Checkout {
         if !crate::fs::is_file(self.git_dir().join("logs").join("HEAD")) {
             return Ok(Vec::new());
         }
-        let format = format!("--format=%H{SEPARATOR}%P{SEPARATOR}%an{SEPARATOR}%ae{SEPARATOR}%at{SEPARATOR}%gd{SEPARATOR}%gs{SEPARATOR}%s");
+        let format = summary_format(&["%gd", "%gs"]);
         let output = self
             .command()
             .args(["log", "-g", "-z", "--date=unix", "--no-show-signature", &format, &format!("--skip={skip}"), &format!("--max-count={count}"), "--end-of-options", "HEAD", "--"])
             .background()
             .text()
             .await?;
-        Ok(output.split('\0').filter(|record| !record.trim().is_empty()).filter_map(parse).collect())
+        Ok(output.split('\0').filter_map(parse).collect())
     }
 }
 

@@ -15,6 +15,7 @@ use git_engine::discarded::KeptWork;
 use git_engine::history::{CommitFile, CommitSummary, RENAME_LIMIT, Renames};
 use git_engine::locks::{LockHolder, lock_in_message};
 use git_engine::log::{HistoryPage, HistoryQuery, HistoryRow};
+use git_engine::message::CommitMessage;
 use git_engine::reflog::ReflogEntry;
 use git_engine::selection::{Included, Selection, commit_selected};
 use git_engine::speed::Speedups;
@@ -1141,7 +1142,7 @@ pub async fn git_set_lines(manager: State<'_, Arc<GitManager>>, checkout: String
 }
 
 #[tauri::command]
-pub async fn git_last_message(manager: State<'_, Arc<GitManager>>, checkout: String) -> AppResult<Option<String>> {
+pub async fn git_last_message(manager: State<'_, Arc<GitManager>>, checkout: String) -> AppResult<Option<CommitMessage>> {
     Ok(manager.get(&checkout)?.checkout().last_message().await?)
 }
 
@@ -1418,7 +1419,7 @@ pub async fn git_commit_files(manager: State<'_, Arc<GitManager>>, checkout: Str
 }
 
 #[tauri::command]
-pub async fn git_commit_body(manager: State<'_, Arc<GitManager>>, checkout: String, commit: String) -> AppResult<String> {
+pub async fn git_commit_body(manager: State<'_, Arc<GitManager>>, checkout: String, commit: String) -> AppResult<CommitMessage> {
     Ok(manager.get(&checkout)?.checkout().commit_body(&commit).await?)
 }
 

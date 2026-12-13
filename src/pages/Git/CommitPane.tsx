@@ -11,7 +11,7 @@ import Button from "@core/components/Button/Button";
 import Spinner from "@core/components/Spinner/Spinner";
 import { fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
 import DiffPane from "./DiffPane";
-import AuthorBadge from "./AuthorBadge";
+import { AuthorBadges, AuthorNames } from "./AuthorBadge";
 
 const ROW_HEIGHT = 28;
 const RENAMES_NOTE_AFTER_MS = 300;
@@ -105,10 +105,10 @@ function CommitPane(props: { tabId: string }) {
       {shown => (
         <div class={styles.Commit}>
           <div class={styles.CommitHeader}>
-            <AuthorBadge name={shown().author} email={shown().email} repository={git.placeOf(props.tabId)} size={32} />
+            <AuthorBadges commit={shown()} repository={git.placeOf(props.tabId)} size={32} />
             <span ref={fullTextTooltip(subject)} class={styles.CommitTitle}>{subject()}</span>
             <span class={styles.CommitMeta}>
-              {shown().author} · {date()} · <span class={styles.CommitId}>{shown().id.slice(0, 7)}</span>
+              <AuthorNames commit={shown()} /> · {date()} · <span class={styles.CommitId}>{shown().id.slice(0, 7)}</span>
               <Show when={signature()}>
                 {found => (
                   <>

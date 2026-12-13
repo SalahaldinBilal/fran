@@ -11,7 +11,7 @@ import VirtualList from "@core/components/VirtualList/VirtualList";
 import Button from "@core/components/Button/Button";
 import Spinner from "@core/components/Spinner/Spinner";
 import { fullTextTooltip } from "@core/components/Tooltip/Tooltip";
-import AuthorBadge from "./AuthorBadge";
+import { AuthorBadges, AuthorNames } from "./AuthorBadge";
 
 const ROW_HEIGHT = 48;
 
@@ -76,10 +76,10 @@ function RequestCommits(props: { tabId: string }) {
                           { label: "Copy commit id", icon: ClipboardCopy, onSelect: () => void copyText(current().id) },
                         ])}
                       >
-                        <AuthorBadge name={current().author} email={current().email} repository={repository()} size={26} />
+                        <AuthorBadges commit={current()} repository={repository()} size={26} />
                         <span class={gitStyles.CommitText}>
                           <span ref={fullTextTooltip(subject)} class={gitStyles.CommitSubject}>{subject()}</span>
-                          <span class={gitStyles.CommitMeta}>{current().author} · {formatAgo(current().authoredAt * 1000)}</span>
+                          <span class={gitStyles.CommitMeta}><AuthorNames commit={current()} /> ·{formatAgo(current().authoredAt * 1000)}</span>
                         </span>
                         <span class={styles.CommitId}>{current().id.slice(0, 7)}</span>
                       </div>

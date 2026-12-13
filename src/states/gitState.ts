@@ -13,7 +13,7 @@ import { createClosedSections } from "@core/helpers/git/repositorySections";
 import { copyText } from "@core/helpers/clipboard";
 import { terminalToText } from "@core/helpers/terminalText";
 import { IS_WINDOWS, skipsConfirm } from "@core/helpers/platform";
-import { BranchInfo, ChangesOrder, ChangesView, ListShown, SignatureCheck, CustomEditorDraft,CustomTerminalDraft, EditorList, FoundRepositories, TerminalList, PickedRows, CommitFileList, CommitFileRow, CommitSummary, GitEvent, HistoryQuery, HistoryRow, LineRange, ReflogEntry, RefComparison, GitOperation, GitSection, JoinHow, NewForgeRepo, OperationResult, PlanStep, BlockChoice, ConflictSide, ConflictView, KeptWork, RemoteProgress, RemotesInfo, NewTag, Repository, RepositoryChild, Speedups, WorktreeStart, StashInfo, StashRequest, StatusSummary, TagInfo } from "@core/types";
+import { BranchInfo, ChangesOrder, ChangesView, ListShown, CommitMessage, Person, SignatureCheck, CustomEditorDraft,CustomTerminalDraft, EditorList, FoundRepositories, TerminalList, PickedRows, CommitFileList, CommitFileRow, CommitSummary, GitEvent, HistoryQuery, HistoryRow, LineRange, ReflogEntry, RefComparison, GitOperation, GitSection, JoinHow, NewForgeRepo, OperationResult, PlanStep, BlockChoice, ConflictSide, ConflictView, KeptWork, RemoteProgress, RemotesInfo, NewTag, Repository, RepositoryChild, Speedups, WorktreeStart, StashInfo, StashRequest, StatusSummary, TagInfo } from "@core/types";
 import useWorkspaceState, { registerTabCloser } from "./workspaceState";
 import usePromptState, { TextCheck } from "./promptState";
 import useSettingsState, { HistoryOrder } from "./settingsState";
@@ -96,6 +96,7 @@ export type GitTab = {
   reveal: number | null,
   summary: string,
   description: string,
+  coAuthors: Person[],
   amend: boolean,
   // Something that changes the repository is running. Shown on the control it belongs to.
   busy: GitBusy | null,
@@ -277,6 +278,7 @@ function emptyTab(id: string, repositoryId: string | null): GitTab {
     reveal: null,
     summary: "",
     description: "",
+    coAuthors: [],
     amend: false,
     busy: null,
     refreshing: false,
@@ -1896,7 +1898,7 @@ function useGitStateInner() {
     const checkout = tab(tabId)?.checkout;
     if (!checkout || tab(tabId)?.commit === id) return;
     // A copy, since `picked` can be a row of the loaded commits, which the merge below would change in place.
-    const info: CommitSummary = { id, parents: [...picked.parents], author: picked.author, email: picked.email, authoredAt: picked.authoredAt, subject: picked.subject };
+    const info: CommitSummary = { id, parents: [...picked.parents], author: picked.author, email: picked.email, coAuthors: picked.coAuthors.map(person => ({ ...person })), authoredAt: picked.authoredAt, subject: picked.subject };
     setTab(tabId, state => {
       state.commit = id;
       if (state.commitInfo) reconcile(info, null)(state.commitInfo);
@@ -1912,7 +1914,9 @@ function useGitStateInner() {
     });
     const setMine = commitSetter(tabId, checkout, id);
     void safeInvoke("git_commit_body", { checkout, commit: id }).then(body => setMine(state => {
-      state.commitBody = body;
+      state.commitBody = body.text;
+      // A commit picked from blame doesn't come with them.
+      if (state.commitInfo?.coAuthors.length === 0) state.commitInfo.coAuthors = body.coAuthors.filter(person => person.email.toLowerCase() !== info.email.toLowerCase());
     }), () => setMine(state => {
       state.commitBody = "";
     }));
@@ -2856,7 +2860,7 @@ function useGitStateInner() {
     });
   }
 
-  function setDraft(tabId: string, patch: Partial<Pick<GitTab, "summary" | "description" | "amend">>) {
+  function setDraft(tabId: string, patch: Partial<Pick<GitTab, "summary" | "description" | "coAuthors" | "amend">>) {
     setTab(tabId, state => {
       Object.assign(state, patch);
     });
@@ -3069,19 +3073,19 @@ function useGitStateInner() {
       if (!made) return;
     }
     const message = draftMessage(current);
+    const coAuthors = snapshot(current.coAuthors);
     const printed = new Channel<string>();
     printed.onmessage = line => setTab(tabId, state => {
       if (state.busy?.kind === "commit") state.busy.line = terminalToText(line).trim() || state.busy.line;
     });
     const done = await run(tabId, committing(current), checkout => safeInvoke("git_commit", {
       checkout,
-      options: { message, amend: current.amend, signOff: false, skipHooks: false },
+      options: { message, coAuthors, amend: current.amend, signOff: false, skipHooks: false },
       printed,
     }));
     if (done !== undefined) {
       setTab(tabId, state => {
-        state.summary = "";
-        state.description = "";
+        Object.assign(state, draftOf(null));
         state.amend = false;
         clearPicks(state);
       });
@@ -3126,6 +3130,16 @@ function useGitStateInner() {
     return state.description.trim() ? `${summary}\n\n${state.description.trim()}` : summary;
   }
 
+  // What the commit box holds for a commit's message, or empty.
+  function draftOf(message: CommitMessage | null): Pick<GitTab, "summary" | "description" | "coAuthors"> {
+    const [summary, ...rest] = (message?.text ?? "").split("\n");
+    return { summary, description: rest.join("\n").trim(), coAuthors: message?.coAuthors ?? [] };
+  }
+
+  function hasDraft(state: GitTab): boolean {
+    return Boolean(state.summary.trim() || state.description.trim() || state.coAuthors.length > 0);
+  }
+
   // Takes back the last change Fran made here, named by `status.undo`, or with `redo` does the last one taken back
   // again. An undone commit's message goes back in an empty commit box, and leaves it when the commit is made again.
   // Undoing a commit the remote already has asks first.
@@ -3165,15 +3179,9 @@ function useGitStateInner() {
       // What's checked may be back to how it was, so the list and an open diff read it again.
       state.picks += 1;
       state.checks += 1;
-      if (undone.message && !state.summary.trim() && !state.description.trim()) {
-        const [summary, ...rest] = undone.message.split("\n");
-        state.summary = summary;
-        state.description = rest.join("\n").trim();
-      }
-      if (undone.committed && draftMessage(state) === undone.committed.trim()) {
-        state.summary = "";
-        state.description = "";
-      }
+      if (undone.message && !hasDraft(state)) Object.assign(state, draftOf(undone.message));
+      const emails = (people: Person[]) => people.map(person => person.email).join("\n");
+      if (undone.committed && draftMessage(state) === undone.committed.text && emails(state.coAuthors) === emails(undone.committed.coAuthors)) Object.assign(state, draftOf(null));
     });
     void loadBranches(tabId);
     void loadTags(tabId);
@@ -3184,7 +3192,7 @@ function useGitStateInner() {
     const current = tab(tabId);
     if (!current?.checkout) return;
     if (!amend) {
-      setDraft(tabId, { amend: false, summary: "", description: "" });
+      setDraft(tabId, { amend: false, ...draftOf(null) });
       return;
     }
     try {
@@ -3193,8 +3201,7 @@ function useGitStateInner() {
         pushToast("There's no commit to amend yet");
         return;
       }
-      const [summary, ...rest] = last.split("\n");
-      setDraft(tabId, { amend: true, summary, description: rest.join("\n").trim() });
+      setDraft(tabId, { amend: true, ...draftOf(last) });
     } catch (error) {
       pushError(error);
     }
@@ -3386,13 +3393,12 @@ function useGitStateInner() {
       });
       if (!confirmed) return;
     }
-    const body = await safeInvoke("git_commit_body", { checkout: current.checkout, commit: commit.id }).catch(() => "");
+    const body = await safeInvoke("git_commit_body", { checkout: current.checkout, commit: commit.id }).catch(() => null);
     const done = await operate(tabId, "Undoing the commit", checkout => safeInvoke("git_reset_to", { checkout, commit: parent }));
     if (!done) return;
     setTab(tabId, state => {
-      if (state.checkout !== current.checkout || state.summary.trim() || state.description.trim()) return;
-      state.summary = commit.subject;
-      state.description = body.trim();
+      if (state.checkout !== current.checkout || hasDraft(state)) return;
+      Object.assign(state, { summary: commit.subject, description: body?.text ?? "", coAuthors: body?.coAuthors ?? [] });
     });
   }
 

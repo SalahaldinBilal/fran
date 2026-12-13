@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::checkout::Checkout;
 use crate::error::{GitError, GitResult};
+use crate::message::{CommitMessage, Person};
 use crate::oid::Oid;
 use crate::paths::{absolute, nul_list};
 use crate::status::Kind;
@@ -14,10 +15,14 @@ use crate::undo::Step;
 
 const FROM_STDIN: [&str; 2] = ["--pathspec-from-file=-", "--pathspec-file-nul"];
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitOptions {
+    /// An amend without one keeps the last commit's.
     pub message: String,
+    /// All of them, also in an amend.
+    #[serde(default)]
+    pub co_authors: Vec<Person>,
     #[serde(default)]
     pub amend: bool,
     #[serde(default)]
@@ -82,6 +87,7 @@ impl Checkout {
         if picked.is_empty() && !options.amend {
             return Err(GitError::general("Check at least one file to commit"));
         }
+        let trailers = options.co_authors.iter().map(Person::trailer).collect::<GitResult<Vec<String>>>()?;
         self.write(move |checkout| async move {
             let snapshot = checkout.snapshot();
             for path in picked.whole.iter().chain(picked.parts.iter().map(|(path, ..)| path)) {
@@ -116,7 +122,9 @@ impl Checkout {
                 checkout.command().args(["update-index", "-z", "--index-info"]).path_env("GIT_INDEX_FILE", &temp.0).stdin(lines).run().await?;
             }
 
-            let keeps_message = options.message.trim().is_empty();
+            let last = if options.message.trim().is_empty() { checkout.last_message().await? } else { None };
+            let message = last.filter(|last| last.co_authors != options.co_authors).map_or(options.message, |last| last.text);
+            let keeps_message = message.trim().is_empty();
             let mut command = checkout.command().arg("commit").arg(if keeps_message { "--no-edit" } else { "--file=-" }).path_env("GIT_INDEX_FILE", &temp.0);
             if options.amend {
                 command = command.arg("--amend");
@@ -128,7 +136,7 @@ impl Checkout {
                 command = command.arg("--no-verify");
             }
             if !keeps_message {
-                command = command.stdin(options.message.clone().into_bytes());
+                command = trailers.iter().fold(command, |command, trailer| command.arg("--trailer").arg(trailer)).stdin(message.clone().into_bytes());
             }
             command.on_progress(printed).run().await?;
 
@@ -139,7 +147,7 @@ impl Checkout {
             let _ = reset.stdin(nul_list(paths.iter().copied())).run().await;
             let made = checkout.command().args(["rev-parse", "HEAD"]).text().await?;
             let oid = Oid::parse(made.trim().as_bytes()).ok_or_else(|| GitError::general("The new commit couldn't be read back"))?;
-            let message = checkout.command().args(["log", "-1", "--format=%B", "HEAD"]).text().await.map(|text| text.trim_end().to_string()).unwrap_or(options.message);
+            let message = checkout.command().args(["log", "-1", "--format=%B", "HEAD"]).text().await.map(|text| text.trim_end().to_string()).unwrap_or(message);
             let paths = paths.into_iter().map(<[u8]>::to_vec).collect();
             let after = Some(oid.to_string());
             Ok((oid, Step::Commit { head, before, expected: after.clone(), after, index, paths, message, amend: options.amend, redoing: false }))
@@ -148,11 +156,11 @@ impl Checkout {
     }
 
     /// The message of the last commit, for amending it.
-    pub async fn last_message(&self) -> GitResult<Option<String>> {
+    pub async fn last_message(&self) -> GitResult<Option<CommitMessage>> {
         if self.reads().info(b"HEAD").await?.is_none() {
             return Ok(None);
         }
-        Ok(Some(self.command().args(["log", "-1", "--format=%B", "HEAD"]).background().text().await?.trim_end().to_string()))
+        Ok(Some(CommitMessage::of(&self.command().args(["log", "-1", "--format=%B", "HEAD"]).background().text().await?)))
     }
 }
 
@@ -162,7 +170,37 @@ mod tests {
     use crate::testing::TestRepo;
 
     fn message(text: &str) -> CommitOptions {
-        CommitOptions { message: text.into(), amend: false, sign_off: false, skip_hooks: false }
+        CommitOptions { message: text.into(), ..Default::default() }
+    }
+
+    #[tokio::test]
+    async fn co_authors_go_under_the_message_and_an_amend_keeps_changes_or_drops_them() {
+        let repo = TestRepo::new().await;
+        let checkout = Checkout::open(repo.program(), repo.dir()).await.unwrap();
+        let person = |name: &str, email: &str| Person { name: name.into(), email: email.into() };
+        let (ana, ben) = (person("Ana Alvarez", "ana@x.org"), person("Ben", "ben@x.org"));
+        let commit = async |text: &str, people: &[&Person], amend: bool| {
+            repo.write("a.txt", &format!("{text}{}{amend}\n", people.len()));
+            checkout.refresh().await.unwrap();
+            let options = CommitOptions { message: text.into(), co_authors: people.iter().map(|person| (*person).clone()).collect(), amend, ..Default::default() };
+            checkout.commit(options, Picked { whole: vec![b"a.txt".to_vec()], parts: Vec::new() }).await?;
+            GitResult::Ok(repo.git(&["log", "-1", "--format=%B"]).await.trim_end().to_string())
+        };
+        let trailers = "Co-authored-by: Ana Alvarez <ana@x.org>\nCo-authored-by: Ben <ben@x.org>";
+
+        assert_eq!(commit("Alone", &[], false).await.unwrap(), "Alone");
+        assert_eq!(commit("Pair", &[&ana, &ben], false).await.unwrap(), format!("Pair\n\n{trailers}"));
+        assert_eq!(commit("Pair\n\nWhy.\n\nFixes: 12", &[&ana, &ben], false).await.unwrap(), format!("Pair\n\nWhy.\n\nFixes: 12\n{trailers}"));
+        let last = checkout.last_message().await.unwrap().unwrap();
+        assert_eq!((last.text.as_str(), last.co_authors.len()), ("Pair\n\nWhy.\n\nFixes: 12", 2));
+
+        // Amended without typing a message: the same people, then one less.
+        assert_eq!(commit("", &[&ana, &ben], true).await.unwrap(), format!("Pair\n\nWhy.\n\nFixes: 12\n{trailers}"));
+        assert_eq!(commit("", &[&ben], true).await.unwrap(), "Pair\n\nWhy.\n\nFixes: 12\nCo-authored-by: Ben <ben@x.org>");
+
+        for odd in [person("A\nB", "a@x.org"), person("A", "a@x.org>\nSigned-off-by: B <b@x.org"), person("", "a@x.org")] {
+            assert!(commit("Odd", &[&odd], false).await.is_err());
+        }
     }
 
     #[tokio::test]
@@ -237,7 +275,7 @@ mod tests {
 
         // Amending a commit someone else made keeps them as its author, like git does.
         checkout.commit_as(Some(("Other".into(), "other@example.com".into())));
-        checkout.commit(CommitOptions { message: String::new(), amend: true, sign_off: false, skip_hooks: false }, Picked::default()).await.unwrap();
+        checkout.commit(CommitOptions { amend: true, ..Default::default() }, Picked::default()).await.unwrap();
         assert_eq!(repo.git(&["log", "-1", "--format=%an %cn"]).await.trim(), "Work Me Other");
 
         checkout.commit_as(None);

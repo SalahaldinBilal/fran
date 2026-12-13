@@ -606,7 +606,7 @@ mod tests {
             repo.write(&file, "mine
 ");
             checkout.refresh().await.unwrap();
-            let options = CommitOptions { message: format!("mine {round}"), amend: false, sign_off: false, skip_hooks: false };
+            let options = CommitOptions { message: format!("mine {round}"), ..Default::default() };
             let picked = Picked { whole: vec![file.into_bytes()], parts: Vec::new() };
             let _ = tokio::time::timeout(moment, checkout.commit(options, picked)).await;
             let _ = tokio::time::timeout(moment, checkout.switch_branch("side".into(), false)).await;

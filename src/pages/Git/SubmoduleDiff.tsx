@@ -14,7 +14,7 @@ import Button from "@core/components/Button/Button";
 import EmptyState from "@core/components/EmptyState/EmptyState";
 import Spinner from "@core/components/Spinner/Spinner";
 import { childCutsOff, fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
-import AuthorBadge from "./AuthorBadge";
+import { AuthorBadges, AuthorNames } from "./AuthorBadge";
 import { splitPath } from "./ChangesList";
 
 const TAB_WIDTH = 4;
@@ -307,10 +307,10 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
                   <For each={changes().commits} keyed={item => item.id}>
                     {item => (
                       <div class={[styles.CommitRow, styles.SubmoduleCommit, { [styles.Selected]: commit() === item().id }]} onMouseDown={() => pickCommit(item().id)}>
-                        <AuthorBadge name={item().author} email={item().email} repository={changes().place} />
+                        <AuthorBadges commit={item()} repository={changes().place} />
                         <span class={styles.CommitText}>
                           <span ref={fullTextTooltip(() => item().subject)} class={styles.CommitSubject}>{item().subject}</span>
-                          <span class={styles.CommitMeta}>{item().author} · {formatAgo(item().authoredAt * 1000, now())}</span>
+                          <span class={styles.CommitMeta}><AuthorNames commit={item()} /> ·{formatAgo(item().authoredAt * 1000, now())}</span>
                         </span>
                       </div>
                     )}

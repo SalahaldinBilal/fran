@@ -1,10 +1,11 @@
 import styles from "./Git.module.scss";
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
-import { GitCommit, ShieldAlert } from "@core/icons";
+import { GitCommit, ShieldAlert, UserPlus } from "@core/icons";
 import useGitState from "@core/states/gitState";
 import useForgeState from "@core/states/forgeState";
 import { BranchAccess } from "@core/types";
 import { createMentions } from "./MentionSuggestions";
+import CoAuthors from "./CoAuthors";
 import { plural } from "@core/helpers";
 import { IS_MAC } from "@core/helpers/platform";
 import Button from "@core/components/Button/Button";
@@ -45,6 +46,12 @@ function CommitBox(props: { tabId: string }) {
   const committing = createMemo(() => {
     const busy = tab()?.busy;
     return busy?.kind === "commit" ? busy : null;
+  });
+  const [addingCoAuthors, setAddingCoAuthors] = createSignal(false);
+  const namesCoAuthors = createMemo(() => addingCoAuthors() || (tab()?.coAuthors.length ?? 0) > 0);
+  // After a commit the people on it are gone, and after a failed one they keep the field open.
+  createEffect(() => committing() !== null, running => {
+    if (!running) setAddingCoAuthors(false);
   });
   const started = createMemo(() => committing()?.since ?? null);
   const [seconds, setSeconds] = createSignal(0);
@@ -130,6 +137,9 @@ function CommitBox(props: { tabId: string }) {
         }}
         onBlur={mentions.close}
       />
+      <Show when={namesCoAuthors()}>
+        <CoAuthors tabId={props.tabId} disabled={committing() !== null} onClose={() => setAddingCoAuthors(false)} />
+      </Show>
       <Show when={branchNote()}>
         <span class={styles.BranchNote}>
           <ShieldAlert size={14} />
@@ -137,8 +147,13 @@ function CommitBox(props: { tabId: string }) {
         </span>
       </Show>
       <div class={styles.AmendRow}>
-        <Toggle checked={amend()} disabled={committing() !== null}onChange={on => void git.setAmend(props.tabId, on)} />
+        <Toggle checked={amend()} disabled={committing() !== null} onChange={on => void git.setAmend(props.tabId, on)} />
         <span>Amend last commit</span>
+        <Show when={!namesCoAuthors()}>
+          <Button icon size="sm" class={styles.AddCoAuthors} tooltip="Add co-authors" disabled={committing() !== null} onClick={() => setAddingCoAuthors(true)}>
+            <UserPlus size={15} />
+          </Button>
+        </Show>
       </div>
       <Show when={printed()}>
         <span ref={fullTextTooltip(printed)} class={styles.CommitPrinted}>{printed()}</span>

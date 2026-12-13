@@ -487,6 +487,40 @@
   overflow: hidden;
 }
 
+.AuthorBadges {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  width: var(--room);
+  height: var(--room);
+
+  &.Several > .AuthorBadge {
+    position: absolute;
+    font-size: 8px;
+    letter-spacing: 0;
+  }
+
+  // The author's, with a gap cut out around the one over it.
+  &.Several > :first-child {
+    --other: calc(var(--room) - var(--badge) / 2);
+    top: 0;
+    left: 0;
+    mask: radial-gradient(circle at var(--other) var(--other), transparent calc(var(--badge) / 2 + 1px), #000 calc(var(--badge) / 2 + 1.5px));
+  }
+
+  &.Several > :last-child {
+    right: 0;
+    bottom: 0;
+  }
+}
+
+.MoreAuthors {
+  width: var(--badge);
+  height: var(--badge);
+  background-color: color-mix(in srgb, var(--text) 24%, var(--surface));
+  color: var(--text-strong);
+}
+
 .AuthorPicture {
   width: 100%;
   height: 100%;
@@ -1056,7 +1090,7 @@
   flex-shrink: 0;
   border-bottom: 1px solid var(--border);
 
-  > .AuthorBadge,
+  > .AuthorBadges,
   > .StashIcon {
     grid-row: 1 / 3;
     grid-column: 1;
@@ -1343,7 +1377,7 @@
   padding: 0 8px 0 12px;
   border-top: 1px solid var(--border);
   background-color: color-mix(in srgb, var(--danger) 9%, var(--bg));
-  animation: conflicts-bar var(--duration) var(--ease);
+  animation: bar-in var(--duration) var(--ease);
 
   label {
     gap: 6px;
@@ -1352,7 +1386,7 @@
   }
 }
 
-@keyframes conflicts-bar {
+@keyframes bar-in {
   from {
     opacity: 0;
     transform: translateY(-3px);
@@ -1718,6 +1752,103 @@
   overflow: hidden;
   color: var(--text-faint);
   font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.AddCoAuthors {
+  margin: -4px 0 -4px auto;
+}
+
+.CoAuthorsField {
+  position: relative;
+
+  > .Mentions {
+    right: 0;
+    bottom: calc(100% + 4px);
+    left: 0;
+  }
+}
+
+// Chips and a field in one box, like the fields above it.
+.CoAuthors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-height: 92px;
+  padding: 4px 6px;
+  overflow-y: auto;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  background-color: var(--control);
+  font-size: var(--font-sm);
+  cursor: text;
+  transition: var(--transition-colors);
+  animation: bar-in var(--duration) var(--ease);
+
+  &:focus-within {
+    border-color: var(--accent-line);
+    box-shadow: var(--focus-ring);
+  }
+
+  > input {
+    flex: 1;
+    min-width: 90px;
+    height: 22px;
+    padding: 0 4px;
+    border: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    outline: none;
+
+    &::placeholder {
+      color: var(--text-faint);
+    }
+  }
+}
+
+.CoAuthor {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 3px;
+  border-radius: 11px;
+  background-color: var(--surface-active);
+  color: var(--text);
+  cursor: default;
+
+  > .AuthorBadge {
+    font-size: 8px;
+  }
+
+  > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: var(--transition-colors);
+
+    &:hover:not(:disabled) {
+      background-color: var(--surface-hover);
+      color: var(--text-strong);
+    }
+  }
+}
+
+.CoAuthorName {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

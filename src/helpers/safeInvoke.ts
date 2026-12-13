@@ -16,7 +16,7 @@ import {
   DiffOptions, DiffPoint, DiffReveal, DiffRow, DiffShape, DiffSide, DiffWhitespace, GitSection, OpenedDiff, PickedLines,
   BranchInfo, CommitFileList, CommitOptions, ConnectThrough, SignatureCheck, GitEvent, LineCounts, LinesAction, OpenedCheckout, Repository, RepositoryList,
   StatusPage, PushOptions, RemoteEvent, RemotesInfo, RenameSearch, LockInfo, UntrustedFolder, StatusSummary, GitUndone,
-  ListShown, NextConflict, CustomEditor, CustomEditorDraft, EditorList, KeptWork, PickedRows,Speedups, NewTag, TagList,
+  ListShown, CommitMessage, NextConflict, CustomEditor, CustomEditorDraft, EditorList, KeptWork, PickedRows,Speedups, NewTag, TagList,
   CommitFileRow, StashCheck, StashInfo, StashRequest, RepositoryChild, SubmoduleChanges, WorktreeStart,
   CustomTerminal, CustomTerminalDraft, TerminalList, RepositorySettings, FoundRepositories, AddedRepositories,
   MergeHow, MergePreview, ConflictView, BlockChoice, ConflictSide, PlannedCommit, PlanStep, OperationResult,
@@ -352,7 +352,7 @@ type Commands = {
   "git_restore_discarded": Command<{ checkout: string, name: string, withoutCopy: boolean }>,
   // Returns the new commit's id. `printed` gets the last line git or a hook printed.
   "git_commit": Command<{ checkout: string, options: CommitOptions, printed: Channel<string> }, string>,
-  "git_last_message": Command<{ checkout: string }, string | null>,
+  "git_last_message": Command<{ checkout: string }, CommitMessage | null>,
   "git_branches": Command<{ checkout: string }, BranchInfo[]>,
   // These return the submodules the switch left behind their recorded commit, to update.
   "git_switch_branch": Command<{ checkout: string, name: string, remote: boolean }, string[]>,
@@ -487,7 +487,8 @@ type Commands = {
   "git_untrusted_folder": Command<{ path: string }, UntrustedFolder | null>,
   "git_trust_folder": Command<{ path: string }>,
   // The message after the subject, empty when there's none.
-  "git_commit_body": Command<{ checkout: string, commit: string }, string>,
+  // The message after its subject.
+  "git_commit_body": Command<{ checkout: string, commit: string }, CommitMessage>,
   "git_commit_signature": Command<{ checkout: string, commit: string }, SignatureCheck | null>,
   "git_commit_diff_open": Command<{ checkout: string, commit: string, path: string, whitespace: DiffWhitespace, options: DiffOptions }, OpenedDiff>,
   "git_diff_open": Command<{ checkout: string, path: string, section: GitSection, whitespace: DiffWhitespace, options: DiffOptions }, OpenedDiff>,

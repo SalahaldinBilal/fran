@@ -545,7 +545,7 @@ mod tests {
 
             // A commit through Fran's own index, which lives in the host's git folder.
             let picked = Picked { whole: vec![b"b.txt".to_vec()], parts: Vec::new() };
-            checkout.commit(CommitOptions { message: "second".into(), amend: false, sign_off: false, skip_hooks: false }, picked).await.unwrap();
+            checkout.commit(CommitOptions { message: "second".into(), ..Default::default() }, picked).await.unwrap();
             assert_eq!(checkout.command().args(["log", "-1", "--format=%s"]).text().await.unwrap().trim(), "second");
             assert!(checkout.snapshot().find(b"a.txt").is_some(), "only what was picked went in");
 

@@ -123,7 +123,7 @@ function BlamePane(props: { tabId: string, blame: Blamed }) {
   }
 
   function showInHistory(commit: BlameCommit) {
-    git.showCommit(props.tabId, { id: commit.id, parents: [], author: commit.author, email: commit.email, authoredAt: commit.authoredAt, subject: commit.subject });
+    git.showCommit(props.tabId, { id: commit.id, parents: [], author: commit.author, email: commit.email, coAuthors: [], authoredAt: commit.authoredAt, subject: commit.subject });
   }
 
   function openMenu(event: MouseEvent, line: number) {

@@ -94,12 +94,16 @@ pub fn commit_email_of(user: &Value, emails: &[Value], host: &str) -> Option<Str
     if let Some(address) = public.and_then(|email| text(email, "email")) {
         return Some(address);
     }
+    noreply_of(user, host)
+}
+
+fn noreply_of(user: &Value, host: &str) -> Option<String> {
     let id = user.get("id").and_then(Value::as_u64)?;
     Some(format!("{id}+{}@users.noreply.{host}", text(user, "login")?))
 }
 
-fn user_of(value: &Value) -> Option<ForgeUser> {
-    Some(ForgeUser { login: text(value, "login")?, name: text(value, "name"), avatar_url: text(value, "avatar_url") })
+pub(super) fn user_of(value: &Value) -> Option<ForgeUser> {
+    Some(ForgeUser { login: text(value, "login")?, name: text(value, "name"), avatar_url: text(value, "avatar_url"), email: None })
 }
 
 pub(super) fn segment(text: &str) -> String {
@@ -409,7 +413,7 @@ impl Forge for GitHub {
 
     async fn people(&self, repo: &RepoRef) -> AppResult<Vec<ForgeUser>> {
         let path = format!("{}/assignees?{PER_PAGE}", Self::repo_path(repo));
-        Ok(self.list(&path).await?.iter().filter_map(user_of).collect())
+        Ok(self.list(&path).await?.iter().filter_map(|user| Some(ForgeUser { email: noreply_of(user, &self.host()), ..user_of(user)? })).collect())
     }
 
     async fn branch_access(&self, repo: &RepoRef, branch: &str) -> AppResult<BranchAccess> {

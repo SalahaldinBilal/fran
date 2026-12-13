@@ -10,7 +10,7 @@ use super::changes::{
     ChangeEdit, ChangeFilter, ChangeRequest, ChangeRequestDetail, ChangeState, Check, CheckStatus, ChecksState, CommentKind, EventKind, ForgeComment, Label, MergeMethod, MergeRequest, Mergeable,
     NewChangeRequest, OpenOrClosed, ReviewDraft, ReviewEvent, ReviewState, ReviewThread, ReviewVerdict, Reviewer, Side, TimelineItem,
 };
-use super::github::{GitHub, iso_millis, text};
+use super::github::{GitHub, iso_millis, text, user_of};
 use super::notifications::{ForgeNotification, LEAST_WAIT, NotificationPage, NotificationReason};
 use super::{ForgeUser, RepoRef};
 use crate::error::{AppError, AppResult};
@@ -104,7 +104,7 @@ fn time(value: &Value, field: &str) -> Option<i64> {
 }
 
 fn graph_user(value: &Value) -> Option<ForgeUser> {
-    Some(ForgeUser { login: text(value, "login")?, name: None, avatar_url: text(value, "avatarUrl") })
+    Some(ForgeUser { login: text(value, "login")?, name: None, avatar_url: text(value, "avatarUrl"), email: None })
 }
 
 fn login(value: &Value, field: &str) -> Option<String> {
@@ -175,7 +175,7 @@ pub(super) fn rest_comment(value: &Value, kind: CommentKind) -> Option<ForgeComm
     Some(ForgeComment {
         id: value.get("id")?.as_u64()?,
         kind,
-        author: value.get("user").and_then(|user| Some(ForgeUser { login: text(user, "login")?, name: None, avatar_url: text(user, "avatar_url") })),
+        author: value.get("user").and_then(user_of),
         body: text(value, "body").unwrap_or_default(),
         created_at: created.as_deref().and_then(iso_millis),
         edited: text(value, "updated_at").is_some_and(|updated| Some(&updated) != created.as_ref()),
@@ -199,7 +199,7 @@ fn rest_change(value: &Value) -> Option<ChangeRequest> {
         number: value.get("number")?.as_u64()?,
         title: text(value, "title").unwrap_or_default(),
         state,
-        author: value.get("user").and_then(|user| Some(ForgeUser { login: text(user, "login")?, name: None, avatar_url: text(user, "avatar_url") })),
+        author: value.get("user").and_then(user_of),
         head_branch: value.pointer("/head/ref").and_then(Value::as_str).unwrap_or_default().to_string(),
         head_owner,
         base_branch: value.pointer("/base/ref").and_then(Value::as_str).unwrap_or_default().to_string(),

@@ -17,6 +17,7 @@ pub mod ignored;
 pub mod locks;
 pub mod log;
 pub mod merging;
+pub mod message;
 pub mod oid;
 pub mod operation;
 pub mod paths;

@@ -48,6 +48,8 @@ pub struct ForgeUser {
     pub login: String,
     pub name: Option<String>,
     pub avatar_url: Option<String>,
+    /// What commits can name them by. Only known in a repository's list of people.
+    pub email: Option<String>,
 }
 
 /// A repository on a forge, as its lists show it.

@@ -15,7 +15,7 @@ import Button from "@core/components/Button/Button";
 import Spinner from "@core/components/Spinner/Spinner";
 import Highlight from "@core/components/Highlight/Highlight";
 import { fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
-import AuthorBadge from "./AuthorBadge";
+import { AuthorBadges, AuthorNames } from "./AuthorBadge";
 import CommitGraph, { MOST_LANES } from "./CommitGraph";
 import HistoryFilters, { filterChips } from "./HistoryFilters";
 
@@ -432,9 +432,7 @@ function HistoryList(props: { tabId: string }) {
           {index => {
             const commit = createMemo(() => rows()[index()]);
             const subject = createMemo(() => commit()?.subject ?? "");
-            const author = createMemo(() => commit()?.author ?? "");
             const subjectWords = createMemo(() => wordsIn(query(), subject()));
-            const authorWords = createMemo(() => wordsIn(query(), author()));
             const tags = createMemo(() => tagsByCommit().get(commit()?.id ?? "") ?? []);
             const tagText = createMemo(() => tags().join(", "));
             const branches = createMemo(() => (git.historyGraph() ? commit()?.branches ?? [] : []));
@@ -478,7 +476,7 @@ function HistoryList(props: { tabId: string }) {
                 <Show when={graph()}>
                   {shown => <CommitGraph graph={shown()} lanes={lanes()} height={ROW_HEIGHT} merge={merge()} />}
                 </Show>
-                <AuthorBadge name={author()} email={commit()?.email ?? ""} repository={git.placeOf(props.tabId)} />
+                <Show when={commit()}>{shown => <AuthorBadges commit={shown()} repository={git.placeOf(props.tabId)} />}</Show>
                 <span class={styles.CommitText}>
                   <span class={styles.CommitLine}>
                     <span ref={fullTextTooltip(subject)} class={styles.CommitSubject}>
@@ -504,7 +502,7 @@ function HistoryList(props: { tabId: string }) {
                     </Show>
                   </span>
                   <span class={styles.CommitMeta}>
-                    <Highlight text={author()} query={authorWords()} /> · {formatAgo((commit()?.authoredAt ?? 0) * 1000, now())}
+                    <Show when={commit()}>{shown => <AuthorNames commit={shown()} query={query()} />}</Show> · {formatAgo((commit()?.authoredAt ?? 0) * 1000, now())}
                   </span>
                 </span>
                 <Show when={unpushed()}>

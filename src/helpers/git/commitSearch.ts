@@ -4,13 +4,15 @@ import { CommitSummary } from "@core/types";
 // As good as a whole word at the start, like Rust's `ID_SCORE`.
 const ID_SCORE = 3000;
 
-// The same rule and score as Rust's `matching_commits`: each word is found in the subject, the author's name or email,
-// or starts the commit id, and scores by the field it matches best in. Null when a word isn't found.
+// The same rule and score as Rust's `matching_commits`: each word is found in the subject, or the name or email of the
+// author or a co-author, or starts the commit id, and scores by the field it matches best in. Null when a word isn't
+// found.
 export function commitScore(query: string, commit: CommitSummary): number | null {
   const words = query.trim().split(/\s+/).filter(Boolean);
+  const fields = [commit.subject, commit.author, commit.email, ...commit.coAuthors.flatMap(person => [person.name, person.email])];
   let total = 0;
   for (const word of words) {
-    const scores = [commit.subject, commit.author, commit.email].map(field => fuzzyMatch(word, field)?.score ?? null);
+    const scores = fields.map(field => fuzzyMatch(word, field)?.score ?? null);
     if (commit.id.startsWith(word.toLowerCase())) scores.push(ID_SCORE);
     const found = scores.filter((score): score is number => score !== null);
     if (found.length === 0) return null;

@@ -282,7 +282,7 @@ mod tests {
     use crate::testing::TestRepo;
 
     fn message(text: &str) -> CommitOptions {
-        CommitOptions { message: text.into(), amend: false, sign_off: false, skip_hooks: false }
+        CommitOptions { message: text.into(), ..Default::default() }
     }
 
     async fn diff_of(diffs: &Diffs, path: &str) -> Arc<Diff> {

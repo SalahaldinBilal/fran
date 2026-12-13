@@ -7,9 +7,11 @@ use crate::diff::sides::{Comparison, Side};
 use crate::error::{GitError, GitResult};
 use crate::oid::Oid;
 use crate::fuzzy::{ID_SCORE, Prepared, prepare, word_score};
+use crate::message::{CommitMessage, Person, co_authors};
 use crate::status::{letters_in_order, query_words};
 
 const SEPARATOR: char = '\u{1f}';
+const PEOPLE_SEPARATOR: char = '\u{1e}';
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +20,7 @@ pub struct CommitSummary {
     pub parents: Vec<String>,
     pub author: String,
     pub email: String,
+    pub co_authors: Vec<Person>,
     /// Seconds since 1970.
     pub authored_at: i64,
     pub subject: String,
@@ -46,16 +49,33 @@ impl AsRef<CommitSummary> for CommitSummary {
     }
 }
 
-fn parse_summary(record: &str) -> Option<CommitSummary> {
-    let mut parts = record.trim_start_matches('\n').splitn(6, SEPARATOR);
-    Some(CommitSummary {
-        id: parts.next()?.to_string(),
-        parents: parts.next()?.split_whitespace().map(str::to_string).collect(),
-        author: parts.next()?.to_string(),
-        email: parts.next()?.to_string(),
-        authored_at: parts.next()?.parse().ok()?,
-        subject: parts.next()?.to_string(),
-    })
+/// What `git log` prints for `parse_summary`, with `more` fields of its own. The subject is last, since it can hold
+/// any character but a line break, which the co-authors come after.
+pub(crate) fn summary_format(more: &[&str]) -> String {
+    let separator = SEPARATOR.to_string();
+    let fields = [&["%H", "%P", "%an", "%ae", "%at"], more, &["%s"]].concat().join(&separator);
+    format!("--format={fields}%n%(trailers:key=Co-authored-by,valueonly,unfold,separator=%x{:02x})", PEOPLE_SEPARATOR as u32)
+}
+
+/// The commit, and the fields asked for on top.
+pub(crate) fn parse_summary<const MORE: usize>(record: &str) -> Option<(CommitSummary, [&str; MORE])> {
+    let mut parts = record.trim_start_matches('\n').splitn(6 + MORE, SEPARATOR);
+    let id = parts.next()?.trim().to_string();
+    let parents = parts.next()?.split_whitespace().map(str::to_string).collect();
+    let author = parts.next()?.to_string();
+    let email = parts.next()?.to_string();
+    let authored_at = parts.next()?.parse().ok()?;
+    let mut more = [""; MORE];
+    for field in &mut more {
+        *field = parts.next()?;
+    }
+    let (subject, people) = parts.next()?.split_once('\n')?;
+    let co_authors = co_authors(people.split(PEOPLE_SEPARATOR), &email);
+    Some((CommitSummary { id, parents, author, email, co_authors, authored_at, subject: subject.to_string() }, more))
+}
+
+fn parse_log(output: &str) -> Vec<CommitSummary> {
+    output.split('\0').filter_map(parse_summary::<0>).map(|(commit, _)| commit).collect()
 }
 
 fn commit_id(text: &str) -> GitResult<String> {
@@ -80,17 +100,15 @@ impl Checkout {
         if self.reads().info(from.as_bytes()).await?.is_none() {
             return Ok(Vec::new());
         }
-        let format = format!("--format=%H{SEPARATOR}%P{SEPARATOR}%an{SEPARATOR}%ae{SEPARATOR}%at{SEPARATOR}%s");
-        let output = self.command().args(["log", "-z", &format]).args(limits).args(["--end-of-options", from, "--"]).background().text().await?;
-        Ok(output.split('\0').filter(|record| !record.trim().is_empty()).filter_map(parse_summary).collect())
+        let output = self.command().args(["log", "-z", &summary_format(&[])]).args(limits).args(["--end-of-options", from, "--"]).background().text().await?;
+        Ok(parse_log(&output))
     }
 
     /// Commits `to` has and `from` hasn't, newest first. Both are commit ids.
     pub async fn commits_between(&self, from: &str, to: &str) -> GitResult<Vec<CommitSummary>> {
         let (from, to) = (commit_id(from)?, commit_id(to)?);
-        let format = format!("--format=%H{SEPARATOR}%P{SEPARATOR}%an{SEPARATOR}%ae{SEPARATOR}%at{SEPARATOR}%s");
-        let output = self.command().args(["log", "-z", &format, &format!("{from}..{to}"), "--"]).background().text().await?;
-        Ok(output.split('\0').filter(|record| !record.trim().is_empty()).filter_map(parse_summary).collect())
+        let output = self.command().args(["log", "-z", &summary_format(&[]), &format!("{from}..{to}"), "--"]).background().text().await?;
+        Ok(parse_log(&output))
     }
 
     /// What changed from one commit to another, renames looked for within git's limit, and whether it skipped them.
@@ -123,10 +141,10 @@ impl Checkout {
     }
 
     /// The commit's message after its subject, empty when there's none.
-    pub async fn commit_body(&self, commit: &str) -> GitResult<String> {
+    pub async fn commit_body(&self, commit: &str) -> GitResult<CommitMessage> {
         let oid = Oid::parse(commit.as_bytes()).ok_or_else(|| GitError::general(format!("\"{commit}\" isn't a commit id")))?;
         let body = self.command().args(["log", "-1", "--format=%b", "--end-of-options"]).arg(oid.to_string()).arg("--").background().text().await?;
-        Ok(body.trim_end().to_string())
+        Ok(CommitMessage::of_body(&body))
     }
 
     /// The commit's signature and the text it signs, None for an unsigned commit.
@@ -192,15 +210,16 @@ pub struct CommitMatches {
     pub best: Vec<u32>,
 }
 
-/// Each word has to be found in the subject, the author's name or their email, or start the commit id. A word scores
-/// by the field it matches best in, and a commit by the average of its words.
+/// Each word has to be found in the subject, or the name or email of the author or a co-author, or start the commit id.
+/// A word scores by the field it matches best in, and a commit by the average of its words.
 pub fn matching_commits<C: AsRef<CommitSummary> + Sync>(commits: &[C], text: &str) -> CommitMatches {
     let words = query_words(text);
     let lowered: Vec<String> = text.split_whitespace().map(str::to_ascii_lowercase).collect();
     let score = |commit: &C| -> Option<f64> {
         let commit = commit.as_ref();
-        let fields = [commit.subject.as_str(), commit.author.as_str(), commit.email.as_str()];
-        let mut prepared: [Option<Prepared>; 3] = [None, None, None];
+        let mut fields = vec![commit.subject.as_str(), commit.author.as_str(), commit.email.as_str()];
+        fields.extend(commit.co_authors.iter().flat_map(|person| [person.name.as_str(), person.email.as_str()]));
+        let mut prepared: Vec<Option<Prepared>> = fields.iter().map(|_| None).collect();
         let mut total = 0.0;
         for (word, typed) in words.iter().zip(&lowered) {
             let mut best = commit.id.starts_with(typed.as_str()).then_some(ID_SCORE);
@@ -418,8 +437,34 @@ mod tests {
         repo.commit_all("Fix the parser\n\nIt choked on tabs.\n\n- one\n- two\n").await;
         let checkout = Checkout::open(repo.program(), repo.dir()).await.unwrap();
         let all = checkout.log(None, 0, 10).await.unwrap();
-        assert_eq!(checkout.commit_body(&all[0].id).await.unwrap(), "It choked on tabs.\n\n- one\n- two");
-        assert_eq!(checkout.commit_body(&all[1].id).await.unwrap(), "");
+        assert_eq!(checkout.commit_body(&all[0].id).await.unwrap().text, "It choked on tabs.\n\n- one\n- two");
+        assert_eq!(checkout.commit_body(&all[1].id).await.unwrap(), CommitMessage::default());
+    }
+
+    #[tokio::test]
+    async fn co_authors_are_read_in_every_list_and_found_by_the_search() {
+        let repo = TestRepo::new().await;
+        repo.write("a.txt", "a\n");
+        // With a separator of Fran's own in the subject, a value folded over two lines, someone named twice and one without an email.
+        let message = "Pair on\u{1f}it\n\nWhy.\n\nCo-authored-by: Ana\n  Alvarez <ana@x.org>\nCo-Authored-By: Zoë <zoe@x.org>\nCo-authored-by: Ana A <ANA@x.org>\nCo-authored-by: Nobody\n";
+        repo.git(&["add", "--all"]).await;
+        repo.git(&["-c", "user.name=Cy", "-c", "user.email=cy@x.org", "commit", "--quiet", "-m", message]).await;
+        repo.write("a.txt", "b\n");
+        repo.git(&["-c", "user.name=Cy", "-c", "user.email=cy@x.org", "commit", "--quiet", "-am", "Alone\n\nCo-authored-by: Cy <Cy@x.org>"]).await;
+        let checkout = Checkout::open(repo.program(), repo.dir()).await.unwrap();
+        let people = |commit: &CommitSummary| commit.co_authors.iter().map(|person| format!("{} <{}>", person.name, person.email)).collect::<Vec<_>>();
+
+        let log = checkout.log_all("HEAD").await.unwrap();
+        assert_eq!(people(&log[1]), ["Ana Alvarez <ana@x.org>", "Zoë <zoe@x.org>"]);
+        assert_eq!(log[1].subject, "Pair on\u{1f}it");
+        assert!(people(&log[0]).is_empty(), "the author isn't a co-author too");
+        let history = checkout.read_history(crate::log::HistoryQuery::default()).await.unwrap().all().await.unwrap();
+        assert_eq!(history.iter().map(|row| people(&row.commit)).collect::<Vec<_>>(), log.iter().map(people).collect::<Vec<_>>());
+        assert_eq!(people(&checkout.reflog(1, 1).await.unwrap()[0].commit).len(), 2);
+
+        assert_eq!(matching_commits(&log, "alvarez").newest, [1]);
+        assert_eq!(matching_commits(&log, "zoe@ pair").newest, [1]);
+        assert_eq!(checkout.commit_body(&log[1].id).await.unwrap().text, "Why.\n\nCo-authored-by: Nobody");
     }
 
     #[tokio::test]

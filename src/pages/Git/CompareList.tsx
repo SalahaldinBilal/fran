@@ -9,7 +9,7 @@ import SegmentedControl from "@core/components/SegmentedControl/SegmentedControl
 import SuggestInput from "@core/components/SuggestInput/SuggestInput";
 import Spinner from "@core/components/Spinner/Spinner";
 import { fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
-import AuthorBadge from "./AuthorBadge";
+import { AuthorBadges, AuthorNames } from "./AuthorBadge";
 
 const ROW_HEIGHT = 48;
 const TICK_MS = 30_000;
@@ -118,13 +118,13 @@ function CompareList(props: { tabId: string }) {
                   const selected = createMemo(() => !showingRange() && commit()?.id === tab()?.commit);
                   return (
                     <div class={[styles.CommitRow, { [styles.Selected]: selected() }]} onMouseDown={() => commit() && git.showCompareCommit(props.tabId, commit()!)}>
-                      <AuthorBadge name={commit()?.author ?? ""} email={commit()?.email ?? ""} repository={git.placeOf(props.tabId)} />
+                      <Show when={commit()}>{shown => <AuthorBadges commit={shown()} repository={git.placeOf(props.tabId)} />}</Show>
                       <span class={styles.CommitText}>
                         <span class={styles.CommitLine}>
                           <span ref={fullTextTooltip(subject)} class={styles.CommitSubject}>{subject()}</span>
                         </span>
                         <span class={styles.CommitMeta}>
-                          {commit()?.author} · {formatAgo((commit()?.authoredAt ?? 0) * 1000, now())}
+                          <Show when={commit()}>{shown => <AuthorNames commit={shown()} />}</Show> · {formatAgo((commit()?.authoredAt ?? 0) * 1000, now())}
                         </span>
                       </span>
                     </div>

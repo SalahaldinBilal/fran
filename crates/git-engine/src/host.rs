@@ -208,7 +208,7 @@ mod tests {
 
             // Fran's own index next to the real one, a Windows path handed to git inside.
             let picked = Picked { whole: vec![b"b.txt".to_vec()], parts: Vec::new() };
-            checkout.commit(CommitOptions { message: "third".into(), amend: false, sign_off: false, skip_hooks: false }, picked).await.unwrap();
+            checkout.commit(CommitOptions { message: "third".into(), ..Default::default() }, picked).await.unwrap();
             assert_eq!(checkout.command().args(["log", "-1", "--format=%s"]).text().await.unwrap().trim(), "third");
             assert!(checkout.snapshot().find(b"a.txt").is_some(), "only what was picked went in");
 

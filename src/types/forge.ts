@@ -51,7 +51,8 @@ export type ForgeRepo = {
   pushedAt: number | null,
 };
 
-export type ForgeUser = { login: string, name: string | null, avatarUrl: string | null };
+// `email` is what commits can name them by, only known in a repository's list of people.
+export type ForgeUser = { login: string, name: string | null, avatarUrl: string | null, email: string | null };
 
 export type ForgeIssue = { number: number, title: string, open: boolean, changeRequest: boolean };
 

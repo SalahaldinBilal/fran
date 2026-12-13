@@ -10,10 +10,9 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::checkout::Checkout;
 use crate::error::{GitError, GitResult, Problem};
-use crate::history::CommitSummary;
+use crate::history::{CommitSummary, parse_summary, summary_format};
 use crate::reads::ObjectKind;
 
-const SEPARATOR: char = '\u{1f}';
 
 /// What a history list shows. Empty is the current branch.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -202,22 +201,13 @@ impl Reader {
 
     fn row(&mut self, record: &[u8]) -> Option<HistoryRow> {
         let text = String::from_utf8_lossy(record);
-        let mut parts = text.trim_start_matches('\n').splitn(7, SEPARATOR);
-        let id = parts.next()?.trim().to_string();
-        if id.is_empty() {
+        let (commit, [names]) = parse_summary(&text)?;
+        let (branches, head) = decorations(names);
+        if self.since.is_some_and(|since| commit.authored_at < since) || self.until.is_some_and(|until| commit.authored_at > until) {
             return None;
         }
-        let parents: Vec<String> = parts.next()?.split_whitespace().map(str::to_string).collect();
-        let author = parts.next()?.to_string();
-        let email = parts.next()?.to_string();
-        let authored_at: i64 = parts.next()?.parse().ok()?;
-        let (branches, head) = decorations(parts.next()?);
-        let subject = parts.next().unwrap_or_default().trim_end_matches('\n').to_string();
-        if self.since.is_some_and(|since| authored_at < since) || self.until.is_some_and(|until| authored_at > until) {
-            return None;
-        }
-        let graph = self.lanes.as_mut().map(|lanes| lanes.place(&id, &parents));
-        Some(HistoryRow { commit: CommitSummary { id, parents, author, email, authored_at, subject }, branches, head, graph })
+        let graph = self.lanes.as_mut().map(|lanes| lanes.place(&commit.id, &commit.parents));
+        Some(HistoryRow { commit, branches, head, graph })
     }
 
     fn add(&self, rows: Vec<HistoryRow>) {
@@ -382,10 +372,9 @@ impl Checkout {
         };
         let graphed = !query.cut() && !follows;
 
-        let format = format!("--format=%H{SEPARATOR}%P{SEPARATOR}%an{SEPARATOR}%ae{SEPARATOR}%at{SEPARATOR}%D{SEPARATOR}%s");
         let mut command = self
             .command()
-            .args(["log", "-z", &format, "--decorate=short", "--decorate-refs=refs/heads/", "--decorate-refs=refs/remotes/", "--decorate-refs=HEAD", "--no-show-signature", "--no-color"])
+            .args(["log", "-z", &summary_format(&["%D"]), "--decorate=short", "--decorate-refs=refs/heads/", "--decorate-refs=refs/remotes/", "--decorate-refs=HEAD", "--no-show-signature", "--no-color"])
             .env("GIT_LITERAL_PATHSPECS", "1")
             .background();
         // Git's own order, newest first as it walks, so the first rows come at once. `--date-order` and `--topo-order`

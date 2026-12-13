@@ -526,7 +526,7 @@ async fn a_repository_on_an_ssh_host_works_there(lab: &Lab) -> TestResult {
     let (public_key, signer) = transport.signer("k1");
     checkout.sign_with(Some(Signing { server: server.clone(), public_key, signer }));
     let picked = Picked { whole: vec![b"notes.txt".to_vec()], parts: Vec::new() };
-    checkout.commit(CommitOptions { message: "signed on the host".into(), amend: false, sign_off: false, skip_hooks: false }, picked).await?;
+    checkout.commit(CommitOptions { message: "signed on the host".into(), ..Default::default() }, picked).await?;
     checkout.sign_with(None);
     git_engine::fs::write(folder.join(".git/allowed_signers"), format!("e2e@example.com namespaces=\"git\" {}\n", lab.key_public))?;
     let verified = checkout.command().args(["-c", "gpg.ssh.allowedSignersFile=.git/allowed_signers", "log", "-1", "--format=%G?"]).text().await?;
