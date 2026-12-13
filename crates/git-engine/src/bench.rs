@@ -237,6 +237,13 @@ async fn bench_large_diffs() {
     View::new(diff, OPTIONS).rows(0, 200);
     report.check("under 1 MB, to the first rows", start.elapsed(), 30);
 
+    // The most lines of one change that are still paired by what they have in common.
+    let (old, new) = (text("compute", 201), text("computeAgain", 199));
+    let diff = Arc::new(Diff::compute(old, new, Whitespace::Show));
+    let start = Instant::now();
+    View::new(diff, OPTIONS).rows(0, 400);
+    report.check("mark the words of 201 lines that became 199", start.elapsed(), 30);
+
     // Unique lines with changes between them, which histogram takes the square of the lines for when it's whole.
     let every_third = |lines: usize| {
         let old = (0..lines).map(|number| line(number, "compute")).collect::<String>().into_bytes();

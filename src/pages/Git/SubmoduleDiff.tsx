@@ -8,7 +8,8 @@ import { copyText } from "@core/helpers/clipboard";
 import { formatAgo, plural } from "@core/helpers";
 import { DiffSource, openDiffSource } from "@core/helpers/git/diffSource";
 import { CommitFileRow, DiffMode, OpenedDiff, OpenedTextDiff, SubmoduleChanges } from "@core/types";
-import DiffView, { firstDiffOptions } from "@core/components/DiffView/DiffView";
+import DiffView from "@core/components/DiffView/DiffView";
+import { firstDiffOptions } from "@core/components/DiffView/metrics";
 import Button from "@core/components/Button/Button";
 import EmptyState from "@core/components/EmptyState/EmptyState";
 import Spinner from "@core/components/Spinner/Spinner";
@@ -157,7 +158,7 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
       setShown(null);
       return;
     }
-    const options = firstDiffOptions(untrack(() => props.mode), TAB_WIDTH);
+    const options = untrack(() => firstDiffOptions(props.mode, TAB_WIDTH, props.wrap));
     const opening = file.kind === "committed"
       ? safeInvoke("git_commit_diff_open", { checkout: inner, commit: id ?? changes.range, path: file.path, whitespace: "show", options })
       : safeInvoke("git_diff_open", { checkout: inner, path: file.path, section: "all", whitespace: "show", options });
@@ -167,7 +168,7 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
         return;
       }
       closeShown(shown());
-      setShown({ checkout: inner, path: file.path, opened, source: opened.kind === "text" ? openDiffSource(inner, opened.id) : null });
+      setShown({ checkout: inner, path: file.path, opened, source: opened.kind === "text" ? openDiffSource(inner, opened.id, options) : null });
     }).catch(error => {
       if (ask === fileRequest) git.reportError(props.tabId, error);
     });

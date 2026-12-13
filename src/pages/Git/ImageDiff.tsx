@@ -133,9 +133,19 @@ function ImageDiff(props: Wanted & { mode: ImageMode }) {
     resized.observe(element);
   }
 
-  function placed(picture: Picture) {
-    const scale = frame()?.scale ?? 1;
-    return { width: `${picture.width * scale}px`, height: `${picture.height * scale}px` };
+  // Each picture's place in the frame. Swiping shows the old one left of the handle and the new one right of it, and
+  // onion skin fades one out as the other fades in.
+  function placed(picture: Picture, side: DiffSide) {
+    const { scale, width: frameWidth } = frame() ?? { scale: 1, width: 0 };
+    const width = picture.width * scale;
+    const cut = (split() / 100) * frameWidth;
+    const shown = side === "new" ? opacity() : 100 - opacity();
+    return {
+      width: `${width}px`,
+      height: `${picture.height * scale}px`,
+      opacity: mode() === "onion" ? String(shown / 100) : "1",
+      "clip-path": mode() !== "swipe" ? "none" : side === "new" ? `inset(0 0 0 ${cut}px)` : `inset(0 ${Math.max(0, width - cut)}px 0 0)`,
+    };
   }
 
   function dragSplit(event: PointerEvent) {
@@ -195,18 +205,10 @@ function ImageDiff(props: Wanted & { mode: ImageMode }) {
                     if (mode() === "swipe") dragSplit(event);
                   }}
                 >
-                  <img class={styles.Layer} src={pair().old.url} style={placed(pair().old)} alt="" draggable={false} />
-                  <img
-                    class={[styles.Layer, { [styles.Difference]: mode() === "difference" }]}
-                    src={pair().new.url}
-                    alt=""
-                    draggable={false}
-                    style={{
-                      ...placed(pair().new),
-                      opacity: mode() === "onion" ? String(opacity() / 100) : "1",
-                      "clip-path": mode() === "swipe" ? `inset(0 0 0 ${split()}%)` : "none",
-                    }}
-                  />
+                  <div class={{ [styles.Onion]: mode() === "onion" }}>
+                    <img class={styles.Layer} src={pair().old.url} style={placed(pair().old, "old")} alt="" draggable={false} />
+                    <img class={[styles.Layer, { [styles.Difference]: mode() === "difference" }]} src={pair().new.url} style={placed(pair().new, "new")} alt="" draggable={false} />
+                  </div>
                   <Show when={mode() === "swipe"}>
                     <div class={styles.Handle} style={{ left: `${split()}%` }} />
                   </Show>

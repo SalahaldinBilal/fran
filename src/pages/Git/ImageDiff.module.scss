@@ -127,6 +127,15 @@
   max-width: none;
 }
 
+// The two pictures add up to a whole one before they're drawn on the frame, so opaque parts never go dim.
+.Onion {
+  isolation: isolate;
+
+  > .Layer + .Layer {
+    mix-blend-mode: plus-lighter;
+  }
+}
+
 .Difference {
   mix-blend-mode: difference;
 }

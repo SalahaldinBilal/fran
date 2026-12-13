@@ -6,10 +6,12 @@ import useGitState, { FilesOf, filesOf } from "@core/states/gitState";
 import { safeInvoke } from "@core/helpers/safeInvoke";
 import { errorMessage } from "@core/helpers/errors";
 import useToastState from "@core/states/toastState";
+import useSettingsState from "@core/states/settingsState";
 import { formatBytes, plural } from "@core/helpers";
 import { DiffSource, openDiffSource } from "@core/helpers/git/diffSource";
-import { DiffMode, GitSection, LineRange, OpenedDiff, OpenedTextDiff, PickedLines } from "@core/types";
-import DiffView, { firstDiffOptions } from "@core/components/DiffView/DiffView";
+import { DiffMode, DiffOptions, GitSection, LineRange, OpenedDiff, OpenedTextDiff, PickedLines } from "@core/types";
+import DiffView from "@core/components/DiffView/DiffView";
+import { firstDiffOptions } from "@core/components/DiffView/metrics";
 import { ConflictMarks, Picking, SelectedLines } from "@core/components/DiffView/DiffBody";
 import Button from "@core/components/Button/Button";
 import EmptyState from "@core/components/EmptyState/EmptyState";
@@ -136,7 +138,7 @@ function FileDiff(props: DiffPaneProps) {
   const [computing, setComputing] = createSignal(false, { ownedWrite: true });
   const [failed, setFailed] = createSignal<string | null>(null, { ownedWrite: true });
   const [mode, setMode] = createSignal<DiffMode>("unified");
-  const [wrap, setWrap] = createSignal(false);
+  const wrap = createMemo(() => useSettingsState.settings.git.wrapLines);
   const [allFiles, setAllFiles] = createSignal(false);
   let request = 0;
   let position = 0;
@@ -163,7 +165,7 @@ function FileDiff(props: DiffPaneProps) {
     return { checkout, section: selected.section, commit: null, path: selected.path, version: current.status?.version ?? 0, edits: current.edits + current.checks };
   });
 
-  function openDiff(next: Wanted, options: ReturnType<typeof firstDiffOptions>): Promise<OpenedDiff> {
+  function openDiff(next: Wanted, options: DiffOptions): Promise<OpenedDiff> {
     if (next.commit) return safeInvoke("git_commit_diff_open", { checkout: next.checkout, commit: next.commit, path: next.path, whitespace: "show", options });
     return safeInvoke("git_diff_open", { checkout: next.checkout, path: next.path, section: next.section ?? "all", whitespace: "show", options });
   }
@@ -172,13 +174,13 @@ function FileDiff(props: DiffPaneProps) {
     const id = ++request;
     const key = `${next.commit ?? next.section}|${next.path}`;
     const current = untrack(shown);
-    const diffMode = untrack(mode);
+    const options = untrack(() => firstDiffOptions(mode(), TAB_WIDTH, wrap()));
     const sameFile = current?.key === key && current.checkout === next.checkout;
     const timer = setTimeout(() => {
       if (id === request) setComputing(true);
     }, COMPUTING_AFTER_MS);
     try {
-      const opened = await openDiff(next, firstDiffOptions(diffMode, TAB_WIDTH));
+      const opened = await openDiff(next, options);
       if (id !== request) {
         closeDiff(next.checkout, opened);
         return;
@@ -192,7 +194,7 @@ function FileDiff(props: DiffPaneProps) {
         closeDiff(next.checkout, opened);
         return;
       }
-      const source = opened.kind === "text" ? openDiffSource(next.checkout, opened.id) : null;
+      const source = opened.kind === "text" ? openDiffSource(next.checkout, opened.id, options) : null;
       const version = next.version + next.edits;
       setShown({ key, checkout: next.checkout, section: next.section, path: next.path, opened, source, startAt: sameFile ? position : 0, version, commit: next.commit });
       if (current) closeDiff(current.checkout, current.opened);
@@ -351,7 +353,7 @@ function FileDiff(props: DiffPaneProps) {
             fallback={
               <>
                 <SegmentedControl value={mode()} options={MODES} onChange={setMode} />
-                <Button icon size="sm" active={wrap()} tooltip={wrap() ? "Don't wrap lines" : "Wrap lines"} onClick={() => setWrap(!wrap())}>
+                <Button icon size="sm" active={wrap()} tooltip={wrap() ? "Don't wrap lines" : "Wrap lines"} onClick={() => void useSettingsState.updateGit({ wrapLines: !wrap() })}>
                   <TextSelect size={15} />
                 </Button>
               </>

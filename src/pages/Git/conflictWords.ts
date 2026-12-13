@@ -3,26 +3,12 @@ import { ConflictBlock } from "@core/types";
 export type Columns = [from: number, to: number][];
 
 // Fewer words in common than this, of the longer line, and marking parts would only be noise. Like the engine's.
-const LEAST_IN_COMMON = 0.35;
+const LEAST_IN_COMMON = 0.5;
 const LONGEST = 1000;
 
-function kind(char: string): number {
-  if (/[\p{L}\p{N}_]/u.test(char)) return 0;
-  return char === " " || char === "\t" ? 1 : 2;
-}
-
-// Words, runs of spaces, and each punctuation character on its own, with where each starts.
+// Words, runs of spaces, and every other character on its own, with where each starts.
 function words(line: string): { text: string, at: number }[] {
-  const found: { text: string, at: number }[] = [];
-  let at = 0;
-  while (at < line.length) {
-    const first = kind(line[at]);
-    let end = at + 1;
-    if (first !== 2) while (end < line.length && kind(line[end]) === first) end++;
-    found.push({ text: line.slice(at, end), at });
-    at = end;
-  }
-  return found;
+  return [...line.matchAll(/[\p{L}\p{M}\p{N}_]+|[ \t]+|./gsu)].map(found => ({ text: found[0], at: found.index }));
 }
 
 // Past this many cells a full table is too slow, and the stretch is split at items found once on each side first.

@@ -107,7 +107,7 @@ function AllFiles(props: { tabId: string, of?: FilesOf, only?: string[], mode: D
       ? await safeInvoke("git_commit_diff_open", { checkout, commit, path, whitespace: "show", options })
       : await safeInvoke("git_diff_open", { checkout, path, section: "all", whitespace: "show", options });
     if (!props.of) rememberOff(path, opened);
-    return { opened, source: opened.kind === "text" ? openDiffSource(checkout, opened.id) : null };
+    return { opened, source: opened.kind === "text" ? openDiffSource(checkout, opened.id, options) : null };
   }
 
   const files = createMemo<StackedFile[]>(() => {

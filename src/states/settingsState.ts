@@ -95,6 +95,8 @@ export type GitSettings = {
   historyGraph: boolean,
   changesOrder: ChangesOrder,
   changesView: ChangesView,
+  // Long lines in diffs.
+  wrapLines: boolean,
   // Where clones go. Empty is Fran in Documents. Never synced, folders differ per computer.
   cloneFolder: string,
   switchWithChanges: SwitchWithChanges,
@@ -124,6 +126,7 @@ const DEFAULT_GIT: GitSettings = {
   historyGraph: false,
   changesOrder: "path",
   changesView: "list",
+  wrapLines: true,
   cloneFolder: "",
   switchWithChanges: "ask",
   pushTags: true,
@@ -281,6 +284,7 @@ function gitFromStored(stored: unknown): GitSettings {
     historyGraph: typeof values.historyGraph === "boolean" ? values.historyGraph : DEFAULT_GIT.historyGraph,
     changesOrder: oneOf(values.changesOrder, CHANGES_ORDERS, DEFAULT_GIT.changesOrder),
     changesView: oneOf(values.changesView, CHANGES_VIEWS, DEFAULT_GIT.changesView),
+    wrapLines: typeof values.wrapLines === "boolean" ? values.wrapLines : DEFAULT_GIT.wrapLines,
     cloneFolder: typeof values.cloneFolder === "string" ? values.cloneFolder : DEFAULT_GIT.cloneFolder,
     switchWithChanges: oneOf(values.switchWithChanges, SWITCH_WITH_CHANGES, DEFAULT_GIT.switchWithChanges),
     pushTags: typeof values.pushTags === "boolean" ? values.pushTags : DEFAULT_GIT.pushTags,

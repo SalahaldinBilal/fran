@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - "New branch" is next to the search in the branch list.
 - A submodule's change lists its commits with their authors, and picking one shows only that commit's files. File names are no longer cut off by long folders, and clicking a commit id copies it.
 - Opening a repository from Home while a tab only has one of its submodules open makes a new tab.
+- Long lines wrap in diffs. The button above a diff turns it off for all of them and is remembered, also in Settings > Git.
 
 ### Fixed
 
@@ -38,6 +39,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The spinner in blue buttons, like Commit, couldn't be seen.
 - Dialogs with a text field, like New branch, didn't put the cursor in it.
 - The error from a failed git hook showed color codes and ran its lines together.
+- Changed words in a diff were marked against the wrong line when lines were added or removed between them. Each line is compared with its own older version, and lines with little in common aren't marked.
+- A changed apostrophe, dash or other special character marked the whole word it was in.
+- Swiping or fading between two versions of a transparent picture showed one through the other, and with pictures of different sizes the cut wasn't where the handle was.
+- With all files in one scroll and wrapping on, some files weren't wrapped.
 - In the branch list, the last branch pointed at stayed marked while the mouse was on the button below the list.
 
 ## [0.5.4] - 2026-12-09

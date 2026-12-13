@@ -118,6 +118,9 @@ function GitSettings() {
         <SettingRow name="Sort files by" hint="The button next to the filter switches this too.">
           <Select value={settings.git.changesOrder} items={CHANGES_ORDER_ITEMS} onChange={order => void updateGit({ changesOrder: order })} />
         </SettingRow>
+        <SettingRow name="Wrap long lines" hint="In every diff. The button above a diff switches this too.">
+          <Toggle checked={settings.git.wrapLines} onChange={wrapLines => void updateGit({ wrapLines })} />
+        </SettingRow>
         <SettingRow name="Switching branch with changes" hint="Stashed changes are offered back when you return to the branch.">
           <Select value={settings.git.switchWithChanges} items={SWITCH_ITEMS} onChange={switchWithChanges => void updateGit({ switchWithChanges })} />
         </SettingRow>

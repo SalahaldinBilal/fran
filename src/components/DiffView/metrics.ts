@@ -1,5 +1,14 @@
 import { createSignal } from "solid-js";
-import { DiffMode } from "@core/types";
+import { DiffMode, DiffOptions } from "@core/types";
+
+const CONTEXT = 3;
+// The columns the last diff on screen had, which the next one most likely has too.
+const lastColumns: Partial<Record<DiffMode, number>> = {};
+
+// What a diff is opened with, before it's known how wide it will be.
+export function firstDiffOptions(mode: DiffMode, tab: number, wrap: boolean): DiffOptions {
+  return { mode, context: CONTEXT, tab, wrap: wrap ? lastColumns[mode] ?? null : null };
+}
 
 // Must match `.Text`, `.Numbers` and `.Sign` in the stylesheet.
 const FONT_SIZE = 12.5;
@@ -31,5 +40,12 @@ export function createCodeMetrics() {
     return { columns: Math.max(20, Math.floor((room - CODE_PADDING * 2) / charWidth())) };
   }
 
-  return { charWidth, layout };
+  // A view has no width before it's measured and while it's hidden. It stays wrapped as it was then.
+  function options(width: number, digits: number, mode: DiffMode, tab: number, wrap: boolean, before: DiffOptions): DiffOptions {
+    if (width > 0) lastColumns[mode] = layout(width, digits, mode).columns;
+    const first = firstDiffOptions(mode, tab, wrap);
+    return width > 0 || !wrap ? first : { ...first, wrap: before.wrap };
+  }
+
+  return { charWidth, layout, options };
 }

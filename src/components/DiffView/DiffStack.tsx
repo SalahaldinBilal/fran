@@ -7,8 +7,7 @@ import { DiffSource } from "@core/helpers/git/diffSource";
 import { createVirtualScroll } from "@core/helpers/virtualScroll";
 import { errorMessage } from "@core/helpers/errors";
 import DiffBody, { DiffBodyApi, LINE_HEIGHT, Picking } from "./DiffBody";
-import { createCodeMetrics } from "./metrics";
-import { firstDiffOptions } from "./DiffView";
+import { createCodeMetrics, firstDiffOptions } from "./metrics";
 
 const HEADER_HEIGHT = 34;
 const FILE_GAP = 12;
@@ -215,10 +214,7 @@ function DiffStack(props: DiffStackProps) {
     const [shape, setShape] = createSignal<DiffShape>(untrack(() => text.opened.shape));
     const digits = createMemo(() => String(Math.max(text.opened.oldLines, text.opened.newLines)).length);
     const layout = createMemo(() => metrics.layout(scroll.size().width, digits(), props.mode));
-    const options = createMemo<DiffOptions>(() => ({
-      ...firstDiffOptions(props.mode, props.tab),
-      wrap: props.wrap && scroll.size().width > 0 ? layout().columns : null,
-    }));
+    const options = createMemo<DiffOptions>(before => metrics.options(scroll.size().width, digits(), props.mode, props.tab, props.wrap, before ?? text.source.options));
     const from = createMemo(() => Math.max(0, Math.floor((drawn() - text.top) / LINE_HEIGHT)));
     const to = createMemo(() => Math.max(0, Math.min(shape().height, Math.ceil((drawn() + scroll.size().height - text.top) / LINE_HEIGHT) + 1)));
     let api: DiffBodyApi | undefined;
@@ -329,7 +325,7 @@ function DiffStack(props: DiffStackProps) {
 
     onSettled(() => {
       const file = stacked.file;
-      const options = firstDiffOptions(props.mode, props.tab);
+      const options = firstDiffOptions(props.mode, props.tab, props.wrap);
       queueMicrotask(() => void load(file, options));
     });
 

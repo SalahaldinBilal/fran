@@ -1,5 +1,7 @@
 //! A diff laid out as rows. Only the rows asked for are made.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -136,11 +138,24 @@ pub struct View {
     /// With wrapping, the first drawn line of each row, and the end.
     tops: Option<Vec<u32>>,
     columns: u32,
+    /// For each change drawn so far, which of its old lines became which new one.
+    pairs: RefCell<HashMap<u32, Vec<(u32, u32)>>>,
 }
 
 impl View {
     pub fn new(diff: Arc<Diff>, options: Options) -> Self {
-        let mut view = Self { diff, options, revealed: Vec::new(), folded: Vec::new(), shown_new: Vec::new(), segments: Vec::new(), rows: 0, tops: None, columns: 0 };
+        let mut view = Self {
+            diff,
+            options,
+            revealed: Vec::new(),
+            folded: Vec::new(),
+            shown_new: Vec::new(),
+            segments: Vec::new(),
+            rows: 0,
+            tops: None,
+            columns: 0,
+            pairs: RefCell::default(),
+        };
         view.lay_out();
         view
     }
@@ -421,36 +436,30 @@ impl View {
                 cell: self.cell(&self.diff.new, new, &[]),
                 old_cell: self.differs_in_whitespace(old, new).then(|| self.cell(&self.diff.old, old, &[])),
             },
-            Place::Old { change, line } => {
-                let marks = self.partner(change, SideName::Old, line).and_then(|new| self.marks(line, new));
-                RowContent::Removed { cell: self.changed_cell(false, line, marks.as_ref().map_or(&[], |marks| &marks.0)) }
-            }
-            Place::New { change, line } => {
-                let marks = self.partner(change, SideName::New, line).and_then(|old| self.marks(old, line));
-                RowContent::Added { cell: self.changed_cell(true, line, marks.as_ref().map_or(&[], |marks| &marks.1)) }
-            }
-            Place::Pair { old, new, .. } => {
-                let marks = old.zip(new).and_then(|(old, new)| self.marks(old, new)).unwrap_or_default();
-                RowContent::Pair { old: old.map(|line| self.changed_cell(false, line, &marks.0)), new: new.map(|line| self.changed_cell(true, line, &marks.1)) }
+            Place::Old { change, line } => RowContent::Removed { cell: self.changed_cell(change, SideName::Old, line) },
+            Place::New { change, line } => RowContent::Added { cell: self.changed_cell(change, SideName::New, line) },
+            Place::Pair { change, old, new } => {
+                RowContent::Pair { old: old.map(|line| self.changed_cell(change, SideName::Old, line)), new: new.map(|line| self.changed_cell(change, SideName::New, line)) }
             }
         };
         Row { row, y, height, change, content }
     }
 
-    /// The line it was replaced by, or that it replaced.
-    fn partner(&self, change: u32, side: SideName, line: u32) -> Option<u32> {
+    /// A line with the parts marked that changed from its other version, when it has one.
+    fn changed_cell(&self, change: u32, side: SideName, line: u32) -> Cell {
         let Change { old, new } = &self.diff.changes[change as usize];
-        let (own, other) = if side == SideName::Old { (old, new) } else { (new, old) };
-        let offset = line - own.start;
-        (offset < other.len() as u32).then_some(other.start + offset)
-    }
-
-    fn changed_cell(&self, new: bool, line: u32, marks: &[Range<usize>]) -> Cell {
-        self.cell(if new { &self.diff.new } else { &self.diff.old }, line, marks)
-    }
-
-    fn marks(&self, old: u32, new: u32) -> Option<(words::Marks, words::Marks)> {
-        words::compare(self.diff.old.content(old).0, self.diff.new.content(new).0)
+        let is_old = side == SideName::Old;
+        let mut pairs = self.pairs.borrow_mut();
+        let pairs = pairs.entry(change).or_insert_with(|| {
+            words::pair(old.clone().map(|line| self.diff.old.content(line).0), new.clone().map(|line| self.diff.new.content(line).0))
+        });
+        let place = line - if is_old { old.start } else { new.start };
+        let marks = pairs.binary_search_by_key(&place, |pair| if is_old { pair.0 } else { pair.1 }).ok().and_then(|at| {
+            let (old_place, new_place) = pairs[at];
+            words::compare(self.diff.old.content(old.start + old_place).0, self.diff.new.content(new.start + new_place).0)
+        });
+        let (removed, added) = marks.unwrap_or_default();
+        if is_old { self.cell(&self.diff.old, line, &removed) } else { self.cell(&self.diff.new, line, &added) }
     }
 
     fn cell(&self, text: &Text, line: u32, marks: &[Range<usize>]) -> Cell {
@@ -595,6 +604,28 @@ mod tests {
         let new = old.replace("10\n", "ten\neleventy\n");
         assert_eq!(describe(&view(&old, &new, options(Mode::Unified, None))), ["... 7", " 7", " 8", " 9", "-10", "+ten", "+eleventy", " 11", " 12", " 13", "... 6"]);
         assert_eq!(describe(&view(&old, &new, options(Mode::Split, None))), ["... 7", " 7", " 8", " 9", "10 | ten", "~ | eleventy", " 11", " 12", " 13", "... 6"]);
+    }
+
+    #[test]
+    fn marks_follow_a_lines_own_new_version_in_both_layouts() {
+        let (old, new) = ("a\nlet first = open(one);\nlet second = open(two);\nz\n", "a\n// Both are needed.\nlet first = open(three);\nlet second = open(four);\nz\n");
+        let marked = |cell: &Cell| cell.marks.iter().map(|(from, to)| cell.text[*from as usize..*to as usize].to_string()).collect::<Vec<_>>();
+        for mode in [Mode::Unified, Mode::Split] {
+            let (mut removed, mut added) = (Vec::new(), Vec::new());
+            for row in view(old, new, options(mode, None)).rows(0, u32::MAX) {
+                match &row.content {
+                    RowContent::Removed { cell } => removed.push(marked(cell)),
+                    RowContent::Added { cell } => added.push(marked(cell)),
+                    RowContent::Pair { old, new } => {
+                        removed.extend(old.as_ref().map(marked));
+                        added.extend(new.as_ref().map(marked));
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(removed, [["one"], ["two"]]);
+            assert_eq!(added, [vec![], vec!["three".to_string()], vec!["four".to_string()]]);
+        }
     }
 
     #[test]

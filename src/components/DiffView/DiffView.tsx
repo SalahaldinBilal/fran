@@ -7,8 +7,6 @@ import { createVirtualScroll } from "@core/helpers/virtualScroll";
 import DiffBody, { ConflictMarks, DiffBodyApi, LINE_HEIGHT, Picking, SelectedLines } from "./DiffBody";
 import { createCodeMetrics } from "./metrics";
 
-const CONTEXT = 3;
-
 export type DiffViewProps = {
   source: DiffSource,
   opened: OpenedTextDiff,
@@ -24,11 +22,6 @@ export type DiffViewProps = {
   onScrolled?: (position: number) => void,
 };
 
-// The options a diff is opened with, before it's known how wide it will be.
-export function firstDiffOptions(mode: DiffMode, tab: number): DiffOptions {
-  return { mode, context: CONTEXT, tab, wrap: null };
-}
-
 function DiffView(props: DiffViewProps) {
   let viewport!: HTMLDivElement;
   let api: DiffBodyApi | undefined;
@@ -39,13 +32,7 @@ function DiffView(props: DiffViewProps) {
 
   const digits = createMemo(() => String(Math.max(props.opened.oldLines, props.opened.newLines)).length);
   const layout = createMemo(() => metrics.layout(scroll.size().width, digits(), props.mode));
-  const options = createMemo<DiffOptions>(() => ({
-    mode: props.mode,
-    context: CONTEXT,
-    tab: props.tab,
-    // Until the width is known the diff stays as it was opened.
-    wrap: props.wrap && scroll.size().width > 0 ? layout().columns : null,
-  }));
+  const options = createMemo<DiffOptions>(before => metrics.options(scroll.size().width, digits(), props.mode, props.tab, props.wrap, before ?? props.source.options));
   const overflow = createMemo(() => (props.wrap ? 0 : Math.max(0, shape().columns - layout().columns) * metrics.charWidth()));
   // What's drawn. It follows the scroll position as soon as the rows there are loaded, so nothing is ever blank.
   const [drawn, setDrawn] = createSignal(0, { ownedWrite: true });

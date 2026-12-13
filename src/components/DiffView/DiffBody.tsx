@@ -168,7 +168,7 @@ function DiffBody(props: DiffBodyProps) {
   let changing = 0;
   let gone = false;
   // The mode of the rows on screen, which is the old one until the new rows are there.
-  let drawnMode: DiffMode = untrack(() => props.options.mode);
+  let drawnMode: DiffMode = untrack(() => props.source.options.mode);
   const [version, setVersion] = createSignal(0, { ownedWrite: true });
   const [selection, setSelection] = createSignal<TextSelection | null>(null);
   const [pickDrag, setPickDrag] = createSignal<PickDrag | null>(null);
@@ -296,8 +296,10 @@ function DiffBody(props: DiffBodyProps) {
   }
 
   const optionsKey = createMemo(() => JSON.stringify(props.options));
-  createEffect(optionsKey, (key, previous) => {
-    if (previous === undefined) return;
+  let askedOptions = untrack(() => JSON.stringify(props.source.options));
+  createEffect(optionsKey, key => {
+    if (key === askedOptions) return;
+    askedOptions = key;
     const options = JSON.parse(key) as DiffOptions;
     queueMicrotask(() => changeLayout(() => props.source.setOptions(options), options.mode));
   });
