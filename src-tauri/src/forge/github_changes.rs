@@ -31,8 +31,11 @@ const ROW: &str = "fragment Row on PullRequest {
 }";
 
 const COMMENT: &str = "fragment Comment on Comment {
-  author { login avatarUrl } body createdAt lastEditedAt viewerCanUpdate viewerCanDelete url
+  author { login avatarUrl } body createdAt lastEditedAt
 }";
+
+/// On `IssueComment` and `PullRequestReviewComment`, but not on the `Comment` interface.
+const COMMENT_TYPE_FIELDS: &str = "databaseId viewerCanUpdate viewerCanDelete url";
 
 fn search_query() -> String {
     format!("query($q: String!) {{ search(query: $q, type: ISSUE, first: 100) {{ nodes {{ ... on PullRequest {{ ...Row }} }} }} }}\n{ROW}")
@@ -53,7 +56,7 @@ fn detail_query() -> String {
       timelineItems(last: 250, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT, CLOSED_EVENT, REOPENED_EVENT, MERGED_EVENT, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_REQUESTED_EVENT, HEAD_REF_DELETED_EVENT]) {{
         nodes {{
           __typename
-          ... on IssueComment {{ databaseId ...Comment }}
+          ... on IssueComment {{ {COMMENT_TYPE_FIELDS} ...Comment }}
           ... on PullRequestReview {{ author {{ login avatarUrl }} state body createdAt url }}
           ... on PullRequestCommit {{ commit {{ oid messageHeadline committedDate author {{ name }} }} }}
           ... on ClosedEvent {{ actor {{ login }} createdAt }}
@@ -82,7 +85,7 @@ fn threads_query() -> String {
       reviewThreads(first: 100) {{
         nodes {{
           id isResolved isOutdated path line startLine originalLine diffSide viewerCanResolve viewerCanUnresolve viewerCanReply
-          comments(first: 100) {{ nodes {{ databaseId ...Comment }} }}
+          comments(first: 100) {{ nodes {{ {COMMENT_TYPE_FIELDS} ...Comment }} }}
         }}
       }}
     }}

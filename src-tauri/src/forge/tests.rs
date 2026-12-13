@@ -171,6 +171,28 @@ fn pull_row(number: u64, repo: &str, state: &str, draft: bool, cross: bool) -> V
     })
 }
 
+/// The fields of GitHub's `Comment` interface, from its public schema.
+const COMMENT_INTERFACE: [&str; 15] = [
+    "author", "authorAssociation", "body", "bodyHTML", "bodyText", "createdAt", "createdViaEmail", "editor", "id", "includesCreatedEdit", "lastEditedAt", "publishedAt", "updatedAt", "userContentEdits",
+    "viewerDidAuthor",
+];
+
+/// The first field a fragment on `Comment` asks for that the interface doesn't have.
+fn unknown_comment_field(query: &str) -> Option<&str> {
+    let (_, fragment) = query.split_once(" on Comment {")?;
+    let mut depth = 0;
+    for word in fragment.split_whitespace() {
+        match word {
+            "{" => depth += 1,
+            "}" if depth == 0 => return None,
+            "}" => depth -= 1,
+            field if depth == 0 && !COMMENT_INTERFACE.contains(&field) => return Some(field),
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Answers by what the query asks for, the way GitHub's one GraphQL address does.
 async fn graphql(headers: HeaderMap, body: String) -> Response {
     if !authorized(&headers) {
@@ -178,6 +200,9 @@ async fn graphql(headers: HeaderMap, body: String) -> Response {
     }
     let request: Value = serde_json::from_str(&body).unwrap();
     let query = request["query"].as_str().unwrap_or_default();
+    if let Some(field) = unknown_comment_field(query) {
+        return json_response(json!({ "errors": [{ "message": format!("Field '{field}' doesn't exist on type 'Comment'") }] }));
+    }
     if query.contains("search(") {
         let words = request["variables"]["q"].as_str().unwrap_or_default();
         assert!(words.starts_with("repo:fran/app is:pr"), "{words}");

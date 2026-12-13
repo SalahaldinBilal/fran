@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening a pull request failed with an error from GitHub, and so did loading its review comments.
+
 ## [0.5.4] - 2026-12-09
 
 ### Changed
