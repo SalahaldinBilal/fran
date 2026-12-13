@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-13
+
 ### Added
 
 - "Choose a branch to merge into" in the branch list opens a dialog where you pick a branch or tag and see how many commits it brings, which files will conflict and the diff of every file it changed. It can also squash, or rebase your branch onto the picked one. The branch menus' merge, squash and rebase open it too.
