@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-18
+
 ### Added
 
 - An Actions view in the Git tab, from the menu after Changes and History. It lists the repository's workflow runs, filtered by workflow, branch, event and whether they're running or failed. A run shows its jobs as a graph you can drag and zoom, then each job's steps with their logs. Runs can be cancelled or run again, workflows started by hand with their inputs, and artifacts saved.
