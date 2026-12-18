@@ -7,10 +7,16 @@ pub mod changes;
 pub mod commands;
 pub mod github;
 mod github_changes;
+mod github_runs;
 mod http;
 pub mod notifications;
+pub mod run_commands;
+pub mod runs;
 #[cfg(test)]
 mod tests;
+
+use std::collections::HashMap;
+use std::path::Path;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -22,6 +28,7 @@ use changes::{
     ChangeEdit, ChangeFilter, ChangeRequest, ChangeRequestDetail, Check, CommentKind, ForgeComment, Label, MergeMethod, MergeRequest, NewChangeRequest, Rerun, ReviewDraft, ReviewThread,
 };
 use notifications::NotificationPage;
+use runs::{RunDetail, RunFilter, RunPage, StepLog, Workflow, WorkflowFile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +47,7 @@ pub struct Capabilities {
     pub change_requests: bool,
     pub auto_merge: bool,
     pub check_logs: bool,
+    pub runs: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +171,17 @@ pub trait Forge: Send + Sync {
     async fn picture(&self, url: &str) -> AppResult<Option<(String, Vec<u8>)>>;
     /// Adds an SSH public key the account signs commits with, so the forge shows them as verified.
     async fn add_signing_key(&self, title: &str, public_key: &str) -> AppResult<SigningKeyAdded>;
+
+    async fn workflows(&self, repo: &RepoRef) -> AppResult<Vec<Workflow>>;
+    /// Newest first. `page` counts from 1.
+    async fn runs(&self, repo: &RepoRef, filter: &RunFilter, page: u32) -> AppResult<RunPage>;
+    async fn run(&self, repo: &RepoRef, id: u64) -> AppResult<RunDetail>;
+    async fn cancel_run(&self, repo: &RepoRef, id: u64) -> AppResult<()>;
+    async fn step_log(&self, repo: &RepoRef, job: u64, step: u32) -> AppResult<StepLog>;
+    /// The workflow file as it is at `reference`.
+    async fn workflow_file(&self, repo: &RepoRef, path: &str, reference: &str) -> AppResult<WorkflowFile>;
+    async fn start_workflow(&self, repo: &RepoRef, workflow: u64, reference: &str, inputs: &HashMap<String, String>) -> AppResult<()>;
+    async fn save_artifact(&self, repo: &RepoRef, id: u64, to: &Path) -> AppResult<()>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

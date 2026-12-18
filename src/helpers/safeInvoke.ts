@@ -23,7 +23,8 @@ import {
   HistoryPage, HistoryQuery, HistoryRow, ReflogEntry, RefComparison, BlameEvent,
   AccountsView, BranchAccess, DeviceStart, ForgeAccount, ForgeInfo, ForgeIssue, ForgeRepo, ForgeUser, NewForgeRepo, SigningKeyAdded, SigningRule, SigningRuleDraft,
   ChangesInfo, ChangeFilter, ChangeRequest, ChangeRequestDetail, ReviewThread, Check, Rerun, ChangeDraft, ChangeEdit, MergeRequest, MergeMethod,
-  ForgeLabel, ForgeComment, CommentKind, ReviewDraft, SavedReview, NotificationReason, ForgeNotification,} from "@core/types";
+  ForgeLabel, ForgeComment, CommentKind, ReviewDraft, SavedReview, NotificationReason, ForgeNotification,
+  Workflow, RunFilter, RunPage, RunDetail, StepLog, WorkflowFile,} from "@core/types";
 
 export async function safeInvoke<T extends keyof Commands>(
   command: T,
@@ -288,6 +289,14 @@ type Commands = {
   "forge_checks": Command<{ repository: string, commit: string }, Check[]>,
   "forge_check_log": Command<{ repository: string, job: number }, string>,
   "forge_rerun": Command<{ repository: string, rerun: Rerun }>,
+  "forge_workflows": Command<{ repository: string }, Workflow[]>,
+  "forge_runs": Command<{ repository: string, filter: RunFilter, page: number }, RunPage>,
+  "forge_run": Command<{ repository: string, id: number }, RunDetail>,
+  "forge_cancel_run": Command<{ repository: string, id: number }>,
+  "forge_step_log": Command<{ repository: string, job: number, step: number }, StepLog>,
+  "forge_workflow_file": Command<{ repository: string, path: string, reference: string }, WorkflowFile>,
+  "forge_start_workflow": Command<{ repository: string, workflow: number, reference: string, inputs: Record<string, string> }>,
+  "forge_save_artifact": Command<{ repository: string, id: number, to: string }>,
   "forge_create_change_request": Command<{ repository: string, draft: ChangeDraft }, ChangeRequest>,
   "forge_edit_change_request": Command<{ repository: string, number: number, edit: ChangeEdit }>,
   "forge_set_draft": Command<{ repository: string, id: string, draft: boolean }>,

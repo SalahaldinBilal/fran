@@ -210,7 +210,7 @@ export function historyCut(query: HistoryQuery): boolean {
   return Boolean(query.author?.trim() || query.since !== null || query.until !== null || query.message?.trim() || query.code?.text || query.lines);
 }
 
-export type GitView = "changes" | "history" | "stashes" | "requests";
+export type GitView = "changes" | "history" | "stashes" | "requests" | "runs";
 
 // A worktree or submodule opened in place of its repository.
 export type Inside = { path: string, label: string, kind: "worktree" | "submodule" };

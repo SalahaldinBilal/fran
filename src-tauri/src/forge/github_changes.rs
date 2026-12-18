@@ -16,7 +16,7 @@ use super::{ForgeUser, RepoRef};
 use crate::error::{AppError, AppResult};
 
 /// How much of a job's log comes back, from its end.
-const LOG_LIMIT: usize = 16 * 1024 * 1024;
+pub(super) const LOG_LIMIT: usize = 16 * 1024 * 1024;
 const PICTURE_LIMIT: usize = 10 * 1024 * 1024;
 
 const ROW: &str = "fragment Row on PullRequest {
@@ -99,7 +99,7 @@ fn nodes(value: &Value) -> impl Iterator<Item = &Value> {
     value.get("nodes").and_then(Value::as_array).into_iter().flatten().filter(|node| !node.is_null())
 }
 
-fn time(value: &Value, field: &str) -> Option<i64> {
+pub(super) fn time(value: &Value, field: &str) -> Option<i64> {
     text(value, field).and_then(|at| iso_millis(&at))
 }
 
@@ -359,7 +359,7 @@ fn job_and_run(url: &str) -> (Option<u64>, Option<u64>) {
     (after("job"), after("runs"))
 }
 
-fn check_status(status: &str, conclusion: Option<&str>) -> CheckStatus {
+pub(super) fn check_status(status: &str, conclusion: Option<&str>) -> CheckStatus {
     match (status, conclusion) {
         ("completed", Some("success")) => CheckStatus::Passed,
         ("completed", Some("failure" | "timed_out" | "startup_failure" | "action_required")) => CheckStatus::Failed,
@@ -376,24 +376,7 @@ fn check_status(status: &str, conclusion: Option<&str>) -> CheckStatus {
 pub(super) fn clean_log(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for line in raw.lines() {
-        let line = line.trim_start_matches('\u{feff}');
-        let line = match line.split_once(' ') {
-            Some((stamp, rest)) if stamp.len() >= 20 && stamp.ends_with('Z') && stamp.as_bytes().get(4) == Some(&b'-') && stamp.contains('T') => rest,
-            _ => line,
-        };
-        let mut chars = line.chars().peekable();
-        while let Some(character) = chars.next() {
-            if character == '\u{1b}' && chars.peek() == Some(&'[') {
-                chars.next();
-                for code in chars.by_ref() {
-                    if code.is_ascii_alphabetic() {
-                        break;
-                    }
-                }
-                continue;
-            }
-            out.push(character);
-        }
+        out.push_str(&super::runs::without_colors(super::runs::split_stamp(line).1));
         out.push('\n');
     }
     out

@@ -75,6 +75,7 @@ sync-proto = { path = "../crates/sync-proto" }
 git-engine = { path = "../crates/git-engine" }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 futures-util = { version = "0.3", default-features = false }
+yaml-rust2 = "0.13.2"
 smoltcp = { version = "0.14.0", default-features = false, features = ["std", "async", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-udp"] }
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = [

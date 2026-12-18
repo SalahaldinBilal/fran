@@ -8,9 +8,14 @@ export type ForgeModule = {
   // "Pull requests", "pull request", and what goes before a number.
   changesTitle: string,
   changeWord: string,
-  numberPrefix: string,  // Where a change request is shown on the forge's site.
+  numberPrefix: string,
+  // "Actions" and "workflow".
+  runsTitle: string,
+  workflowWord: string,
+  // Where a change request is shown on the forge's site.
   changeUrl: (host: string, owner: string, name: string, number: number) => string,
   branchUrl: (host: string, owner: string, name: string, branch: string) => string,
+  fileUrl: (host: string, owner: string, name: string, commit: string, path: string) => string,
   // The forge's page for a new change request, where it gets its title and description. `fork` is the head's owner when
   // it's another repository.
   newChangeUrl: (host: string, owner: string, name: string, base: string, branch: string, fork: string | null) => string,

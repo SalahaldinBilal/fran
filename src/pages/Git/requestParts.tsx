@@ -6,6 +6,26 @@ import { tooltip } from "@core/components/Tooltip/Tooltip";
 
 export const STATE_NAMES: Record<ChangeState, string> = { open: "Open", draft: "Draft", closed: "Closed", merged: "Merged" };
 
+export const STATUS_TEXT: Record<CheckStatus, string> = {
+  queued: "Queued",
+  running: "Running",
+  passed: "Passed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  skipped: "Skipped",
+  neutral: "Neutral",
+  waiting: "Waiting",
+};
+
+// How long from `start` to `end` (or now), like "3m 12s". Empty without a start.
+export function took(start: number | null, end: number | null, now = Date.now()): string {
+  if (!start) return "";
+  const seconds = Math.max(0, Math.round(((end ?? now) - start) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+}
+
 export function StateIcon(props: { state: ChangeState, size?: number }) {
   const size = createMemo(() => props.size ?? 16);
   return (

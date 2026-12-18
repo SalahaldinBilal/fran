@@ -195,6 +195,22 @@ impl Client {
         Ok((String::from_utf8_lossy(kept).into_owned(), cut))
     }
 
+    /// A large answer to read as it comes, following redirects, which keep the token only on the same host. Only
+    /// silence is limited, so a big file can take as long as it needs.
+    pub async fn stream(&self, url: &str) -> Result<reqwest::Response, Failure> {
+        let unreachable = |error: reqwest::Error| Failure { status: StatusCode::BAD_GATEWAY, message: Some(error.without_url().to_string()), reset: None };
+        let http = reqwest::Client::builder().read_timeout(TIMEOUT).build().map_err(unreachable)?;
+        let mut request = http.get(url).header("User-Agent", self.user_agent);
+        if let Some(token) = self.token() {
+            request = request.bearer_auth(token.as_str());
+        }
+        let response = request.send().await.map_err(unreachable)?;
+        if !response.status().is_success() {
+            return Err(Self::failure(response).await);
+        }
+        Ok(response)
+    }
+
     /// A picture's type and bytes, up to `limit`. The token only goes along with `with_token`.
     pub async fn bytes(&self, url: &str, with_token: bool, limit: usize) -> Result<Option<(String, Vec<u8>)>, Failure> {
         let response = self.request(Method::GET, url, with_token).send().await.map_err(|error| Failure { status: StatusCode::BAD_GATEWAY, message: Some(error.without_url().to_string()), reset: None })?;

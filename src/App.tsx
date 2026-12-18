@@ -34,6 +34,7 @@ import WorktreeModal from "./pages/Git/WorktreeModal";
 import CreateRequestModal from "./pages/Git/CreateRequestModal";
 import MergeModal from "./pages/Git/MergeModal";
 import MergeRequestModal from "./pages/Git/MergeRequestModal";
+import StartRunModal from "./pages/Git/StartRunModal";
 import RepositorySettingsModal from "./pages/Git/RepositorySettingsModal";
 import AddRepositoriesModal from "./pages/Git/AddRepositoriesModal";
 import HostEditor from "./components/HostEditor/HostEditor";
@@ -509,6 +510,7 @@ function App() {
       <CreateRequestModal />
       <MergeModal />
       <MergeRequestModal />
+      <StartRunModal />
       <RepositorySettingsModal />
       <AddRepositoriesModal />
       <HostEditor />

@@ -1,6 +1,6 @@
 import styles from "./Git.module.scss";
 import { For, Match, Show, Switch, createEffect, createMemo } from "solid-js";
-import { Archive, ArchiveRestore, Check, CircleAlert, LucideIcon, Download, Ellipsis, FolderGit, FolderPlus, Gauge, GitPullRequest, Info, Plus, RefreshCw } from "@core/icons";
+import { Archive, ArchiveRestore, Check, CircleAlert, LucideIcon, Download, Ellipsis, FolderGit, FolderPlus, Gauge, GitPullRequest, Info, Plus, RefreshCw, Workflow } from "@core/icons";
 import { Dynamic } from "@solidjs/web";
 import useGitState, { GitView, Inside } from "@core/states/gitState";
 import { Speedups } from "@core/types";
@@ -26,7 +26,12 @@ import UndoButtons from "./UndoButtons";
 import OperationBar from "./OperationBar";
 import RequestList from "./RequestList";
 import RequestPane from "./RequestPane";
-import useChangeRequestState from "@core/states/changeRequestState";import { MenuItem } from "@core/states/contextMenuState";
+import RunList from "./RunList";
+import RunNav from "./RunNav";
+import RunPane from "./RunPane";
+import useChangeRequestState from "@core/states/changeRequestState";
+import useRunState from "@core/states/runState";
+import { MenuItem } from "@core/states/contextMenuState";
 import { forgeModule } from "@core/forges";
 import { openMenuBelow } from "./RepoPicker";
 
@@ -69,8 +74,10 @@ function Git(props: { tabId: string }) {
     if (key) queueMicrotask(() => void requests.ensure(props.tabId));
   });
   const requestsInfo = createMemo(() => requests.tab(props.tabId)?.info ?? null);
+  const runsShown = createMemo(() => requestsInfo()?.capabilities.runs === true);
+  const runPicked = createMemo(() => useRunState.tab(props.tabId)?.picked != null);
   // Signed out or a remote changed while the view showed: back to Changes, since the view is gone.
-  createEffect(() => view() === "requests" && requests.tab(props.tabId)?.infoLoaded === true && !requestsInfo(), gone => {
+  createEffect(() => (view() === "requests" || view() === "runs") && requests.tab(props.tabId)?.infoLoaded === true && !requestsInfo(), gone => {
     if (gone) git.setView(props.tabId, "changes");
   });
   const views = createMemo(() => {
@@ -92,7 +99,9 @@ function Git(props: { tabId: string }) {
       const list = requests.tab(props.tabId)?.list;
       const open = requests.tab(props.tabId)?.filter === "open" && list ? list.length : null;
       views.push({ value: "requests", label: forgeModule(info.kind).changesTitle, icon: GitPullRequest, hint: open ? `${open}${open >= 100 ? "+" : ""} open` : undefined });
-    }    return views;
+      if (info.capabilities.runs) views.push({ value: "runs", label: forgeModule(info.kind).runsTitle, icon: Workflow, hint: undefined });
+    }
+    return views;
   });
   const moreShown = createMemo(() => moreViews().find(option => option.value === view()) ?? null);
 
@@ -269,6 +278,15 @@ function Git(props: { tabId: string }) {
                   <RequestList tabId={props.tabId} />
                 </div>
               </Show>
+              <Show when={runsShown()}>
+                {/* The list stays mounted under a picked run, so going back finds its filters and scroll. */}
+                <div class={[styles.SideView, { [styles.Hidden]: view() !== "runs" || runPicked() }]}>
+                  <RunList tabId={props.tabId} />
+                </div>
+                <div class={[styles.SideView, { [styles.Hidden]: view() !== "runs" || !runPicked() }]}>
+                  <RunNav tabId={props.tabId} />
+                </div>
+              </Show>
             </div>
             {/* Blame covers whichever right side opened it, which stays as it was underneath. */}
             <div class={[styles.DiffPane, { [styles.Hidden]: view() !== "changes" || blaming() }]}>
@@ -289,7 +307,13 @@ function Git(props: { tabId: string }) {
               <div class={[styles.DiffPane, { [styles.Hidden]: view() !== "requests" || blaming() }]}>
                 <RequestPane tabId={props.tabId} />
               </div>
-            </Show>            <Show when={tab()?.blame}>
+            </Show>
+            <Show when={runsShown()}>
+              <div class={[styles.DiffPane, { [styles.Hidden]: view() !== "runs" || blaming() }]}>
+                <RunPane tabId={props.tabId} />
+              </div>
+            </Show>
+            <Show when={tab()?.blame}>
               {blame => (
                 <div class={[styles.DiffPane, { [styles.Hidden]: !blaming() }]}>
                   <BlamePane tabId={props.tabId} blame={blame()} />

@@ -84,6 +84,7 @@ export type ForgeCapabilities = {
   changeRequests: boolean,
   autoMerge: boolean,
   checkLogs: boolean,
+  runs: boolean,
 };
 
 // Where a repository's change requests are, once an account can read them.
@@ -187,7 +188,65 @@ export type Check = {
   finishedAt: number | null,
 };
 
-export type Rerun = { kind: "job", id: number } | { kind: "failedJobs", id: number };
+export type Rerun = { kind: "job", id: number } | { kind: "failedJobs", id: number } | { kind: "run", id: number };
+
+export type Workflow = { id: number, name: string, path: string };
+
+export type RunState = "running" | "failed";
+
+export type RunFilter = { workflow: number | null, branch: string | null, event: string | null, state: RunState | null };
+
+export type WorkflowRun = {
+  id: number,
+  number: number,
+  attempt: number,
+  title: string,
+  workflowId: number,
+  workflow: string,
+  path: string,
+  event: string,
+  branch: string | null,
+  commit: string,
+  actor: ForgeUser | null,
+  status: CheckStatus,
+  createdAt: number | null,
+  startedAt: number | null,
+  updatedAt: number | null,
+  webUrl: string,
+};
+
+export type RunPage = { runs: WorkflowRun[], total: number };
+
+export type RunStep = { number: number, name: string, status: CheckStatus, startedAt: number | null, finishedAt: number | null };
+
+export type RunJob = {
+  id: number,
+  name: string,
+  status: CheckStatus,
+  startedAt: number | null,
+  finishedAt: number | null,
+  runner: string | null,
+  webUrl: string,
+  steps: RunStep[],
+};
+
+export type Artifact = { id: number, name: string, size: number, expired: boolean, expiresAt: number | null };
+
+export type RunDetail = { run: WorkflowRun, jobs: RunJob[], artifacts: Artifact[] };
+
+export type LineKind = "plain" | "group" | "endGroup" | "error" | "warning" | "notice" | "command" | "debug";
+
+export type LogLine = { text: string, kind: LineKind, at: number | null };
+
+export type StepLog = { lines: LogLine[], cut: boolean };
+
+export type InputKind = "text" | "boolean" | "choice" | "number" | "environment";
+
+export type WorkflowInput = { name: string, description: string | null, required: boolean, default: string | null, kind: InputKind, options: string[] };
+
+export type WorkflowJob = { id: string, name: string | null, needs: string[], matrix: boolean };
+
+export type WorkflowFile = { dispatch: boolean, inputs: WorkflowInput[], jobs: WorkflowJob[] };
 
 export type ChangeDraft = {
   title: string,

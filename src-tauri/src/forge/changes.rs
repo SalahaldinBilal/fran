@@ -273,6 +273,7 @@ pub struct Check {
 pub enum Rerun {
     Job(u64),
     FailedJobs(u64),
+    Run(u64),
 }
 
 #[derive(Debug, Clone, Deserialize)]

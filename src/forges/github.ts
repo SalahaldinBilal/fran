@@ -10,8 +10,11 @@ const github: ForgeModule = {
   changesTitle: "Pull requests",
   changeWord: "pull request",
   numberPrefix: "#",
+  runsTitle: "Actions",
+  workflowWord: "workflow",
   changeUrl: (host, owner, name, number) => `https://${host}/${owner}/${name}/pull/${number}`,
   branchUrl: (host, owner, name, branch) => `https://${host}/${owner}/${name}/tree/${branchPath(branch)}`,
+  fileUrl: (host, owner, name, commit, path) => `https://${host}/${owner}/${name}/blob/${commit}/${branchPath(path)}`,
   newChangeUrl: (host, owner, name, base, branch, fork) => `https://${host}/${owner}/${name}/compare/${branchPath(base)}...${fork ? `${encodeURIComponent(fork)}:` : ""}${branchPath(branch)}?expand=1`,
 };
 

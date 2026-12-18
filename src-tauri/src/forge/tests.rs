@@ -18,6 +18,7 @@ use super::commands::change_target_of;
 use super::github::{self, Endpoints, GitHub, Poll, avatar_url, iso_millis};
 use super::http::Kept;
 use super::notifications::{NotificationReason, Poller};
+use super::runs::{RunFilter, RunState};
 use super::{Forge, RepoRef, SigningKeyAdded};
 use crate::error::ErrorDetail;
 use crate::git::commands::{delete_tag, open_checkout, pending_tags};
@@ -42,6 +43,12 @@ struct Fake {
     signing_keys: Mutex<Vec<Value>>,
     /// The token is from before Fran asked for `write:ssh_signing_key`.
     no_signing_scope: Mutex<bool>,
+    /// Addresses of the run lists asked for.
+    asked: Mutex<Vec<String>>,
+    /// Workflows started by hand, as GitHub got them.
+    dispatched: Mutex<Vec<Value>>,
+    /// Where an artifact's download goes.
+    blob_url: Mutex<String>,
 }
 
 async fn list_signing_keys(headers: HeaderMap, State(fake): State<Arc<Fake>>) -> Response {
@@ -261,8 +268,56 @@ async fn check_runs() -> Response {
     ] }))
 }
 
-async fn workflow_runs() -> Response {
-    json_response(json!({ "workflow_runs": [{ "id": 123, "name": "CI" }] }))
+fn workflow_run() -> Value {
+    json!({
+        "id": 123, "name": "CI", "run_number": 482, "run_attempt": 2, "display_title": "Fix the pins", "workflow_id": 7,
+        "path": ".github/workflows/ci.yml", "event": "push", "head_branch": "feature/pins", "head_sha": "a".repeat(40),
+        "actor": { "login": "octo" }, "triggering_actor": { "login": "fran" }, "status": "completed", "conclusion": "failure",
+        "created_at": "2024-05-06T07:08:09Z", "run_started_at": "2024-05-06T07:08:10Z", "updated_at": "2024-05-06T07:11:21Z",
+        "html_url": "https://github.com/fran/app/actions/runs/123",
+    })
+}
+
+async fn workflow_runs(uri: Uri, State(fake): State<Arc<Fake>>) -> Response {
+    fake.asked.lock().unwrap().push(uri.to_string());
+    json_response(json!({ "total_count": 31, "workflow_runs": [workflow_run()] }))
+}
+
+async fn one_run() -> Response {
+    json_response(workflow_run())
+}
+
+async fn run_jobs(uri: Uri) -> Response {
+    assert!(uri.query().unwrap_or_default().contains("filter=latest"), "{uri}");
+    json_response(json!({ "jobs": [{
+        "id": 456, "name": "test (windows-latest)", "status": "completed", "conclusion": "failure", "labels": ["windows-latest"],
+        "started_at": "2024-05-06T07:08:20Z", "completed_at": "2024-05-06T07:11:11Z", "html_url": "https://github.com/fran/app/actions/runs/123/job/456",
+        "steps": [
+            { "number": 1, "name": "Set up job", "status": "completed", "conclusion": "success" },
+            { "number": 4, "name": "Run cargo test", "status": "completed", "conclusion": "failure" },
+            { "number": 5, "name": "Upload the report", "status": "completed", "conclusion": "skipped" },
+        ],
+    }] }))
+}
+
+async fn run_artifacts() -> Response {
+    json_response(json!({ "artifacts": [
+        { "id": 9, "name": "report", "size_in_bytes": 2048, "expired": false, "expires_at": "2024-08-04T07:08:09Z" },
+        { "id": 10, "name": "coverage", "size_in_bytes": 1, "expired": true },
+    ] }))
+}
+
+async fn dispatches(Path((_, _, workflow)): Path<(String, String, u64)>, State(fake): State<Arc<Fake>>, body: String) -> Response {
+    let mut sent: Value = serde_json::from_str(&body).unwrap();
+    sent["workflow"] = json!(workflow);
+    fake.dispatched.lock().unwrap().push(sent);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// GitHub sends artifacts from another host, where the token must not go.
+async fn artifact_zip(State(fake): State<Arc<Fake>>) -> Response {
+    let to = fake.blob_url.lock().unwrap().clone();
+    (StatusCode::FOUND, [("location", to)]).into_response()
 }
 
 async fn commit_status() -> Response {
@@ -289,6 +344,12 @@ async fn start() -> (Arc<Fake>, String) {
         .route("/graphql", post(graphql))
         .route("/repos/{owner}/{name}/commits/{sha}/check-runs", get(check_runs))
         .route("/repos/{owner}/{name}/actions/runs", get(workflow_runs))
+        .route("/repos/{owner}/{name}/actions/workflows/{workflow}/runs", get(workflow_runs))
+        .route("/repos/{owner}/{name}/actions/runs/{id}", get(one_run))
+        .route("/repos/{owner}/{name}/actions/runs/{id}/jobs", get(run_jobs))
+        .route("/repos/{owner}/{name}/actions/runs/{id}/artifacts", get(run_artifacts))
+        .route("/repos/{owner}/{name}/actions/workflows/{workflow}/dispatches", post(dispatches))
+        .route("/repos/{owner}/{name}/actions/artifacts/{id}/zip", get(artifact_zip))
         .route("/repos/{owner}/{name}/commits/{sha}/status", get(commit_status))
         .route("/repos/{owner}/{name}/pulls/{number}/reviews", post(reviews))
         .route("/notifications", get(notifications))
@@ -458,6 +519,78 @@ async fn checks_put_actions_jobs_other_apps_and_commit_statuses_together() {
         ]
     );
     assert_eq!(checks[0].description.as_deref(), Some("1 test failed"));
+}
+
+#[tokio::test]
+async fn the_run_list_sends_its_filters_and_a_workflows_runs_come_from_that_workflow() {
+    let (fake, url) = start().await;
+    let kept = Arc::new(Kept::default());
+    let github = client(&url, Some(TOKEN), &kept);
+    let filter = RunFilter { workflow: None, branch: Some("feature/pins".into()), event: Some("push".into()), state: Some(RunState::Failed) };
+    let page = github.runs(&app(), &filter, 2).await.unwrap();
+    let asked = fake.asked.lock().unwrap().last().cloned().unwrap();
+    assert!(asked.starts_with("/repos/fran/app/actions/runs?"), "{asked}");
+    for wanted in ["branch=feature%2Fpins", "event=push", "status=failure", "page=2"] {
+        assert!(asked.contains(wanted), "{wanted} in {asked}");
+    }
+    let run = &page.runs[0];
+    assert_eq!((page.total, run.number, run.attempt, run.workflow.as_str(), run.status), (31, 482, 2, "CI", CheckStatus::Failed));
+    assert_eq!(run.actor.as_ref().map(|actor| actor.login.as_str()), Some("fran"), "a rerun names who ran it again");
+
+    let running = RunFilter { workflow: Some(7), state: Some(RunState::Running), ..RunFilter::default() };
+    github.runs(&app(), &running, 1).await.unwrap();
+    let asked = fake.asked.lock().unwrap().last().cloned().unwrap();
+    assert!(asked.starts_with("/repos/fran/app/actions/workflows/7/runs?") && asked.contains("status=in_progress"), "{asked}");
+}
+
+#[tokio::test]
+async fn a_run_comes_with_its_jobs_steps_and_artifacts() {
+    let (_, url) = start().await;
+    let kept = Arc::new(Kept::default());
+    let detail = client(&url, Some(TOKEN), &kept).run(&app(), 123).await.unwrap();
+    let job = &detail.jobs[0];
+    assert_eq!((job.id, job.status, job.runner.as_deref()), (456, CheckStatus::Failed, Some("windows-latest")));
+    let steps: Vec<(u32, CheckStatus)> = job.steps.iter().map(|step| (step.number, step.status)).collect();
+    assert_eq!(steps, [(1, CheckStatus::Passed), (4, CheckStatus::Failed), (5, CheckStatus::Skipped)]);
+    let artifacts: Vec<(&str, u64, bool)> = detail.artifacts.iter().map(|artifact| (artifact.name.as_str(), artifact.size, artifact.expired)).collect();
+    assert_eq!(artifacts, [("report", 2048, false), ("coverage", 1, true)]);
+}
+
+#[tokio::test]
+async fn starting_a_workflow_sends_its_branch_and_inputs() {
+    let (fake, url) = start().await;
+    let kept = Arc::new(Kept::default());
+    let inputs = std::collections::HashMap::from([("version".to_string(), "1.4.0".to_string()), ("dry_run".to_string(), "true".to_string())]);
+    client(&url, Some(TOKEN), &kept).start_workflow(&app(), 7, "main", &inputs).await.unwrap();
+    let sent = fake.dispatched.lock().unwrap()[0].clone();
+    assert_eq!(sent, json!({ "workflow": 7, "ref": "main", "inputs": { "version": "1.4.0", "dry_run": "true" } }));
+}
+
+/// The download host, which notes whether a token reached it.
+async fn blob(headers: HeaderMap, State(seen): State<Arc<Mutex<Option<bool>>>>) -> Response {
+    *seen.lock().unwrap() = Some(headers.contains_key("authorization"));
+    (StatusCode::OK, [("content-type", "application/zip")], vec![b'P', b'K', 3, 4, 42]).into_response()
+}
+
+#[tokio::test]
+async fn an_artifact_is_saved_from_the_download_host_without_the_token() {
+    let (fake, url) = start().await;
+    let seen = Arc::new(Mutex::new(None));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let router = Router::new().route("/blob", get(blob)).with_state(seen.clone());
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    *fake.blob_url.lock().unwrap() = format!("http://localhost:{port}/blob");
+    let folder = std::env::temp_dir().join(format!("fran-artifact-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let to = folder.join("report.zip");
+    let kept = Arc::new(Kept::default());
+    client(&url, Some(TOKEN), &kept).save_artifact(&app(), 9, &to).await.unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), [b'P', b'K', 3, 4, 42]);
+    assert_eq!(*seen.lock().unwrap(), Some(false), "the token stays with GitHub");
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]

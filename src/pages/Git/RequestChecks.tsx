@@ -5,31 +5,15 @@ import { ArrowLeft, CircleAlert, ExternalLink, RefreshCw, RotateCw, ScrollText }
 import useChangeRequestState from "@core/states/changeRequestState";
 import { safeInvoke } from "@core/helpers/safeInvoke";
 import { plural } from "@core/helpers";
-import { Check, CheckStatus } from "@core/types";
+import { Check } from "@core/types";
 import Button from "@core/components/Button/Button";
 import Spinner from "@core/components/Spinner/Spinner";
 import { fullTextTooltip } from "@core/components/Tooltip/Tooltip";
-import { CheckIcon } from "./requestParts";
+import { CheckIcon, STATUS_TEXT, took } from "./requestParts";
 
 // Lines of a log shown at first, from its end, since the end is where a job fails.
 const LOG_TAIL = 4000;
 
-const STATUS_TEXT: Record<CheckStatus, string> = {
-  queued: "Queued",
-  running: "Running",
-  passed: "Passed",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  skipped: "Skipped",
-  neutral: "Neutral",
-  waiting: "Waiting",
-};
-
-function took(check: Check): string {
-  if (!check.startedAt || !check.finishedAt) return "";
-  const seconds = Math.max(0, Math.round((check.finishedAt - check.startedAt) / 1000));
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
 
 type Group = { name: string, checks: Check[], failedRun: number | null };
 
@@ -155,7 +139,7 @@ function RequestChecks(props: { tabId: string }) {
                         <CheckIcon status={check.status} />
                         <span class={styles.CheckText}>
                           <span ref={fullTextTooltip(() => check.name)} class={styles.CheckName}>{check.name}</span>
-                          <span class={styles.CheckMeta}>{[STATUS_TEXT[check.status], took(check), check.description].filter(Boolean).join(" · ")}</span>
+                          <span class={styles.CheckMeta}>{[STATUS_TEXT[check.status], check.finishedAt ? took(check.startedAt, check.finishedAt) : "", check.description].filter(Boolean).join(" · ")}</span>
                         </span>
                         <Show when={check.job}>
                           {job => (

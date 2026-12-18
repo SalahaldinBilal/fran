@@ -1,5 +1,7 @@
 //! GitHub and GitHub Enterprise Server.
 
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +15,7 @@ use super::changes::{
 };
 use super::http::{Client, Failure, Kept};
 use super::notifications::NotificationPage;
+use super::runs::{RunDetail, RunFilter, RunPage, StepLog, Workflow, WorkflowFile};
 use super::{BranchAccess, Capabilities, Forge, ForgeRepo, ForgeUser, Issue, NewRepo, RepoRef, SigningKeyAdded};
 use crate::error::{AppError, AppResult, ErrorDetail};
 
@@ -178,7 +181,7 @@ fn now_seconds() -> i64 {
 #[async_trait]
 impl Forge for GitHub {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { device_sign_in: !CLIENT_ID.is_empty(), forks: true, branch_rules: true, avatars: true, change_requests: true, auto_merge: true, check_logs: true }
+        Capabilities { device_sign_in: !CLIENT_ID.is_empty(), forks: true, branch_rules: true, avatars: true, change_requests: true, auto_merge: true, check_logs: true, runs: true }
     }
 
     fn head_ref(&self, number: u64) -> String {
@@ -224,6 +227,7 @@ impl Forge for GitHub {
         let path = match rerun {
             Rerun::Job(job) => format!("{}/actions/jobs/{job}/rerun", Self::repo_path(repo)),
             Rerun::FailedJobs(run) => format!("{}/actions/runs/{run}/rerun-failed-jobs", Self::repo_path(repo)),
+            Rerun::Run(run) => format!("{}/actions/runs/{run}/rerun", Self::repo_path(repo)),
         };
         self.call(Method::POST, &path, Some(&json!({}))).await.map(|_| ())
     }
@@ -347,6 +351,38 @@ impl Forge for GitHub {
         }
         self.post("user/ssh_signing_keys", &json!({ "title": title, "key": wanted })).await?;
         Ok(SigningKeyAdded::Added)
+    }
+
+    async fn workflows(&self, repo: &RepoRef) -> AppResult<Vec<Workflow>> {
+        self.list_workflows(repo).await
+    }
+
+    async fn runs(&self, repo: &RepoRef, filter: &RunFilter, page: u32) -> AppResult<RunPage> {
+        self.list_runs(repo, filter, page).await
+    }
+
+    async fn run(&self, repo: &RepoRef, id: u64) -> AppResult<RunDetail> {
+        self.run_detail(repo, id).await
+    }
+
+    async fn cancel_run(&self, repo: &RepoRef, id: u64) -> AppResult<()> {
+        self.run_action(repo, id, "cancel").await
+    }
+
+    async fn step_log(&self, repo: &RepoRef, job: u64, step: u32) -> AppResult<StepLog> {
+        self.read_step_log(repo, job, step).await
+    }
+
+    async fn workflow_file(&self, repo: &RepoRef, path: &str, reference: &str) -> AppResult<WorkflowFile> {
+        self.read_workflow_file(repo, path, reference).await
+    }
+
+    async fn start_workflow(&self, repo: &RepoRef, workflow: u64, reference: &str, inputs: &HashMap<String, String>) -> AppResult<()> {
+        self.dispatch(repo, workflow, reference, inputs).await
+    }
+
+    async fn save_artifact(&self, repo: &RepoRef, id: u64, to: &Path) -> AppResult<()> {
+        self.download_artifact(repo, id, to).await
     }
 
     async fn viewer(&self) -> AppResult<ForgeUser> {
