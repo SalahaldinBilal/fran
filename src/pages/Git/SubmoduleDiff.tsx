@@ -1,7 +1,8 @@
 import styles from "./Git.module.scss";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
-import { Box, FileQuestion, Files, FolderGit, RefreshCw } from "@core/icons";
+import { Box, ClipboardCopy, FileQuestion, Files, FolderGit, RefreshCw } from "@core/icons";
 import useGitState from "@core/states/gitState";
+import useContextMenuState, { MenuItem } from "@core/states/contextMenuState";
 import { safeInvoke } from "@core/helpers/safeInvoke";
 import { errorMessage } from "@core/helpers/errors";
 import { copyText } from "@core/helpers/clipboard";
@@ -16,6 +17,7 @@ import Spinner from "@core/components/Spinner/Spinner";
 import { childCutsOff, fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
 import { AuthorBadges, AuthorNames } from "./AuthorBadge";
 import { splitPath } from "./ChangesList";
+import { fileMenuItems } from "./fileMenu";
 
 const TAB_WIDTH = 4;
 const TICK_MS = 30_000;
@@ -224,6 +226,11 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
     side?.querySelectorAll("[role=option]")[next]?.scrollIntoView({ block: "nearest" });
   }
 
+  function openFileMenu(event: MouseEvent, row: Row) {
+    const opener: MenuItem[] = props.changes ? [{ label: "Open the submodule", icon: FolderGit, onSelect: open }, { separator: true }] : [];
+    useContextMenuState.openContextMenu(event, [...opener, ...fileMenuItems(props.tabId, `${props.path}/${row.path}`, false, false)]);
+  }
+
   function fileRow(row: () => Row) {
     const selected = createMemo(() => sameRow(row(), picked()));
     const parts = createMemo(() => splitPath(row().path));
@@ -233,7 +240,8 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
         class={[styles.FileRow, styles.SubmoduleRow, { [styles.Selected]: selected() }]}
         role="option"
         aria-selected={selected() ? "true" : "false"}
-        onMouseDown={() => setPicked({ kind: row().kind, path: row().path })}
+        onMouseDown={event => event.button === 0 && setPicked({ kind: row().kind, path: row().path })}
+        onContextMenu={event => openFileMenu(event, row())}
       >
         <span class={[styles.Letter, TONES[row().change] ?? ""]}>{row().change}</span>
         <span ref={fullTextTooltip(tip, childCutsOff)} class={styles.SplitPath}>
@@ -299,14 +307,16 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
                 onKeyDown={onKeyDown}
               >
                 <Show when={changes().commits.length > 0}>
-                  <div class={[styles.CompareRange, styles.SubmoduleAll, { [styles.Selected]: commit() === null }]} onMouseDown={() => pickCommit(null)}>
+                  <div class={[styles.CompareRange, styles.SubmoduleAll, { [styles.Selected]: commit() === null }]} onMouseDown={event => event.button === 0 && pickCommit(null)}>
                     <Files size={14} />
                     <span class={styles.CompareRangeText}>All changes</span>
                   </div>
                   <div class={styles.SubmoduleGroup}>{changes().back ? "Commits dropped" : "Commits"}</div>
                   <For each={changes().commits} keyed={item => item.id}>
                     {item => (
-                      <div class={[styles.CommitRow, styles.SubmoduleCommit, { [styles.Selected]: commit() === item().id }]} onMouseDown={() => pickCommit(item().id)}>
+                      <div class={[styles.CommitRow, styles.SubmoduleCommit, { [styles.Selected]: commit() === item().id }]} onMouseDown={event => event.button === 0 && pickCommit(item().id)}
+                        onContextMenu={event => useContextMenuState.openContextMenu(event, [{ label: "Copy commit id", icon: ClipboardCopy, onSelect: () => void copyText(item().id) }])}
+                      >
                         <AuthorBadges commit={item()} repository={changes().place} />
                         <span class={styles.CommitText}>
                           <span ref={fullTextTooltip(() => item().subject)} class={styles.CommitSubject}>{item().subject}</span>

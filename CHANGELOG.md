@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Copying a commit's subject no longer takes a space from the author picture next to it.
+- Files and commits in a submodule's changes have a right-click menu, and right-clicking no longer reloads the diff. Commits in a comparison have one too.
 
 ## [0.5.5] - 2026-12-13
 

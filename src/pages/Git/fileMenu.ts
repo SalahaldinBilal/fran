@@ -44,7 +44,7 @@ export function historyMenuItem(tabId: string, path: string, folder = false): Me
 
 // The items every file row has, in Changes and in a commit. `blameAt` is the commit whose version of the file blame
 // shows, null for the file on disk, and false where the file isn't there to blame.
-export function fileMenuItems(tabId: string, path: string, blameAt: string | null | false = null): MenuItem[] {
+export function fileMenuItems(tabId: string, path: string, blameAt: string | null | false = null, ownHistory = true): MenuItem[] {
   const git = useGitState;
   // Programs on this computer can't open a file on an SSH host.
   const here: MenuItem[] = onHost(tabId)
@@ -55,11 +55,16 @@ export function fileMenuItems(tabId: string, path: string, blameAt: string | nul
       { label: "Open with the default program", icon: ExternalLink, onSelect: () => void git.openPath(tabId, path) },
       { separator: true },
     ];
+  const history: MenuItem[] = ownHistory
+    ? [
+      historyMenuItem(tabId, path),
+      { label: "Blame", icon: ScanText, disabled: blameAt === false, onSelect: () => blameAt !== false && git.openBlame(tabId, path, blameAt) },
+      { separator: true },
+    ]
+    : [];
   return [
     ...here,
-    historyMenuItem(tabId, path),
-    { label: "Blame", icon: ScanText, disabled: blameAt === false, onSelect: () => blameAt !== false && git.openBlame(tabId, path, blameAt) },
-    { separator: true },
+    ...history,
     { label: "Copy path", icon: ClipboardCopy, onSelect: () => void copyText(path) },
     { label: "Copy full path", icon: Copy, onSelect: () => void copyText(git.fullPath(tabId, path)) },
   ];

@@ -1,7 +1,9 @@
 import styles from "./Git.module.scss";
 import { Show, createMemo, createSignal, onCleanup } from "solid-js";
-import { ArrowLeft, ArrowLeftRight, Files } from "@core/icons";
+import { ArrowLeft, ArrowLeftRight, ClipboardCopy, Files } from "@core/icons";
 import useGitState from "@core/states/gitState";
+import useContextMenuState from "@core/states/contextMenuState";
+import { copyText } from "@core/helpers/clipboard";
 import { formatAgo, plural } from "@core/helpers";
 import { CommitSummary } from "@core/types";
 import VirtualList from "@core/components/VirtualList/VirtualList";
@@ -117,7 +119,9 @@ function CompareList(props: { tabId: string }) {
                   const subject = createMemo(() => commit()?.subject ?? "");
                   const selected = createMemo(() => !showingRange() && commit()?.id === tab()?.commit);
                   return (
-                    <div class={[styles.CommitRow, { [styles.Selected]: selected() }]} onMouseDown={() => commit() && git.showCompareCommit(props.tabId, commit()!)}>
+                    <div class={[styles.CommitRow, { [styles.Selected]: selected() }]} onMouseDown={event => event.button === 0 && commit() && git.showCompareCommit(props.tabId, commit()!)}
+                      onContextMenu={event => commit() && useContextMenuState.openContextMenu(event, [{ label: "Copy commit id", icon: ClipboardCopy, onSelect: () => void copyText(commit()!.id) }])}
+                    >
                       <Show when={commit()}>{shown => <AuthorBadges commit={shown()} repository={git.placeOf(props.tabId)} />}</Show>
                       <span class={styles.CommitText}>
                         <span class={styles.CommitLine}>
