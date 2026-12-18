@@ -86,6 +86,8 @@ pub struct Shown {
     pub at: Vec<u32>,
     /// Where a wrapped line breaks, in `text`.
     pub breaks: Vec<u32>,
+    /// Columns the rows after the first start in, under the line's indent.
+    pub indent: u32,
 }
 
 /// Bidirectional controls can make code read differently from how it runs. The others just can't be seen.
@@ -111,7 +113,7 @@ pub struct Drawing<'a> {
 
 impl Drawing<'_> {
     pub fn draw(&self, bytes: &[u8]) -> Shown {
-        let mut pen = Pen { shown: Shown { text: String::with_capacity(bytes.len()), ..Shown::default() }, units: 0, original: 0, line_start: 0, wrap: self.wrap.unwrap_or(u32::MAX), opening: None };
+        let mut pen = Pen { shown: Shown { text: String::with_capacity(bytes.len()), ..Shown::default() }, units: 0, original: 0, line_start: 0, wrap: self.wrap.unwrap_or(u32::MAX), opening: None, last_text: 0, lead: 0 };
         let mut wanted = self.wanted.iter().peekable();
         let mut offset = 0;
         for chunk in bytes.utf8_chunks() {
@@ -133,6 +135,9 @@ impl Drawing<'_> {
         for _ in wanted {
             pen.shown.at.push(pen.units);
         }
+        if !pen.shown.breaks.is_empty() {
+            pen.shown.indent = pen.indent();
+        }
         pen.shown
     }
 }
@@ -147,6 +152,10 @@ struct Pen {
     wrap: u32,
     /// The last place on this line where it can break between words, as `(units, columns)`.
     opening: Option<(u32, u32)>,
+    /// The column after the last character that isn't a space.
+    last_text: u32,
+    /// Columns of whitespace the line starts with.
+    lead: u32,
 }
 
 impl Pen {
@@ -176,8 +185,9 @@ impl Pen {
         self.original += read;
     }
 
-    /// A line breaks after a space, around a wide character (CJK has no spaces), and only in a word that's longer
-    /// than the line. A space that doesn't fit starts the next line, so the word before it stays.
+    /// A line breaks after a space that follows text on its row, around a wide character (CJK has no spaces), and
+    /// only in a word that's longer than the row. A space that doesn't fit starts the next row, so the word before it
+    /// stays. Rows after the first are narrower by the indent.
     fn push(&mut self, character: char, width: u32) {
         let wide = width > 1;
         if wide {
@@ -200,17 +210,33 @@ impl Pen {
                 }
             }
         }
+        if character != ' ' && self.last_text == 0 {
+            self.lead = self.shown.columns;
+        }
         self.shown.text.push(character);
         self.shown.columns += width;
         self.units += character.len_utf16() as u32;
-        if wide || character == ' ' {
+        if character != ' ' {
+            self.last_text = self.shown.columns;
+        }
+        if wide || (character == ' ' && self.last_text > self.line_start) {
             self.opening = Some((self.units, self.shown.columns));
         }
     }
 
-    fn overflows(&self, width: u32) -> bool {
-        self.shown.columns - self.line_start + width > self.wrap && self.shown.columns > self.line_start
+    fn indent(&self) -> u32 {
+        if self.last_text == 0 { 0 } else { indent_of(self.lead, self.wrap) }
     }
+
+    fn overflows(&self, width: u32) -> bool {
+        let room = if self.shown.breaks.is_empty() { self.wrap } else { self.wrap - self.indent() };
+        self.shown.columns - self.line_start + width > room && self.shown.columns > self.line_start
+    }
+}
+
+/// Deep code keeps at least half the row for its text.
+fn indent_of(lead: u32, wrap: u32) -> u32 {
+    lead.min(wrap / 2)
 }
 
 /// How many lines a drawn line takes, without drawing it when that can be told from its bytes.
@@ -218,15 +244,27 @@ pub fn height(bytes: &[u8], tab: u32, wrap: u32) -> u32 {
     let plain = bytes.iter().all(|byte| (0x20..0x7f).contains(byte));
     if plain {
         // What `Pen::push` does when every character is one column wide.
-        let (mut lines, mut start, mut opening) = (1, 0, None);
+        let (mut lines, mut start, mut opening, mut last_text, mut lead) = (1, 0, None, 0, 0);
+        let room = |lines: u32, last_text: u32, lead: u32| if lines == 1 || last_text == 0 { wrap } else { wrap - indent_of(lead, wrap) };
         for (column, byte) in bytes.iter().enumerate() {
             let column = column as u32;
-            if column - start >= wrap && column > start {
+            if column - start >= room(lines, last_text, lead) && column > start {
                 start = opening.take().filter(|at| *at > start && *byte != b' ').unwrap_or(column);
                 lines += 1;
+                if column - start >= room(lines, last_text, lead) && column > start {
+                    start = column;
+                    lines += 1;
+                }
             }
             if *byte == b' ' {
-                opening = Some(column + 1);
+                if last_text > start {
+                    opening = Some(column + 1);
+                }
+            } else {
+                if last_text == 0 {
+                    lead = column;
+                }
+                last_text = column + 1;
             }
         }
         return lines;
@@ -332,6 +370,24 @@ mod tests {
         assert_eq!(wrapped("	if (x) {", 6).len() as u32, height(b"	if (x) {", 4, 6));
         for text in ["", " ", "     ", "a b c d e f g", "x".repeat(30).as_str(), "  indented words that go on"] {
             for wrap in 1..12 {
+                wrapped(text, wrap);
+            }
+        }
+    }
+
+    #[test]
+    fn an_indented_line_never_leaves_a_row_of_only_its_indent() {
+        let line = r#"    "/Game/Pal/Blueprint/UI/UserInterface/InGame/Compass/WBP_IngameCompass_CustomMarker.WBP_IngameCompass_CustomMarker_C";"#;
+        let rows = wrapped(line, 60);
+        assert!(rows.iter().all(|row| !row.trim().is_empty()), "{rows:?}");
+        assert_eq!(rows[0], r#"    "/Game/Pal/Blueprint/UI/UserInterface/InGame/Compass/WBP"#, "the string starts on the indent's row");
+        assert_eq!(draw(line, Some(60)).indent, 4);
+        assert_eq!(wrapped("\tlet total = first + second;", 16), ["    let total = ", "first + ", "second;"]);
+        assert_eq!(draw("\tlet total = first + second;", Some(16)).indent, 4);
+        assert_eq!(draw(&" ".repeat(40), Some(10)).indent, 0, "a line of only spaces has no text to line up under");
+        assert_eq!(draw(&format!("{}x {}", " ".repeat(30), "y".repeat(30)), Some(20)).indent, 10, "the indent takes at most half the row");
+        for text in ["    \"a/long/path/with/no/spaces/at/all\"", "        deep words that wrap", "  x  y  z"] {
+            for wrap in 1..40 {
                 wrapped(text, wrap);
             }
         }

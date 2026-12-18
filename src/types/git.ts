@@ -30,6 +30,8 @@ export type DiffCell = {
   // Characters that can't be seen, drawn as their names.
   odd: [from: number, to: number][],
   breaks: number[],
+  // Columns the rows after the first are drawn in by.
+  indent: number,
   noNewline: boolean,
   carriageReturn: boolean,
   // The whole line's length in bytes, when only its start is here.

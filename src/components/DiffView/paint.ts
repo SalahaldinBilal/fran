@@ -69,6 +69,7 @@ export function paintCell(element: HTMLElement, cell: DiffCell, tokens: SyntaxTo
       block = document.createElement("div");
       block.className = styles.Block;
       block.dataset.at = String(from);
+      block.style.paddingLeft = `${cell.indent}ch`;
       blocks.push(block);
     }
     let classes = "";

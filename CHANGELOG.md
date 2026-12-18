@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Copying a commit's subject no longer takes a space from the author picture next to it.
 - Files and commits in a submodule's changes have a right-click menu, and right-clicking no longer reloads the diff. Commits in a comparison have one too.
+- Wrapped lines in diffs no longer leave a blank row after their indent, and their wrapped part lines up under it.
 - Long branch names and other long text no longer push buttons, dialogs, menus and conflict choices past their edges. The text is cut short and shown whole on hover.
 
 ## [0.5.5] - 2026-12-13

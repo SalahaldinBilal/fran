@@ -68,6 +68,8 @@ pub struct Cell {
     pub marks: Vec<(u32, u32)>,
     pub odd: Vec<(u32, u32)>,
     pub breaks: Vec<u32>,
+    /// Columns the rows after the first are drawn in by.
+    pub indent: u32,
     /// The line has no line break at its end, like only a last line can.
     pub no_newline: bool,
     pub carriage_return: bool,
@@ -475,6 +477,7 @@ impl View {
             shifts: shown.shifts,
             odd: shown.odd,
             breaks: shown.breaks,
+            indent: shown.indent,
             no_newline: ending == Ending::None,
             carriage_return: ending == Ending::CrLf,
             cut: (end < bytes.len()).then_some(bytes.len() as u32),
