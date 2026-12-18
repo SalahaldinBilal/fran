@@ -1,7 +1,7 @@
 import styles from "./Git.module.scss";
 import { For, Show, createMemo, createSignal, onCleanup, snapshot } from "solid-js";
 import { Dynamic, JSX } from "@solidjs/web";
-import { Archive, ChevronRight, CircleCheck, GitBranch, GitPullRequest } from "@core/icons";
+import { Archive, ChevronRight, CircleCheck, Files, GitBranch, GitPullRequest } from "@core/icons";
 import useGitState, { stashTitle } from "@core/states/gitState";
 import useChangeRequestState from "@core/states/changeRequestState";
 import { isDisabled } from "@core/states/contextMenuState";
@@ -20,10 +20,11 @@ const TICK_MS = 30_000;
 
 type Next = { text: string, action: { label: string, run: () => void } | null };
 
-// Shown in place of a diff when nothing is changed, with what the branch could use next, and places to go from here,
-// each only when there's something for it.
-function NoChanges(props: { tabId: string }) {
+// Shown in place of a diff when nothing is changed or no file is picked, with what the branch could use next, and places to
+// go from here, each only when there's something for it.
+function NoChanges(props: { tabId: string, changed?: number }) {
   const git = useGitState;
+  const changed = createMemo(() => props.changed ?? 0);
   const tab = createMemo(() => git.tab(props.tabId));
   const busy = createMemo(() => tab()?.syncing != null);
   const requests = useChangeRequestState;
@@ -32,7 +33,7 @@ function NoChanges(props: { tabId: string }) {
   const newRequest = createMemo(() => {
     const info = requests.tab(props.tabId)?.info;
     const branch = tab()?.status?.branch;
-    if (!info || !branch?.upstream || (branch.behind ?? 0) > 0 || (branch.ahead ?? 0) > 0) return null;
+    if (!info || changed() > 0 || !branch?.upstream || (branch.behind ?? 0) > 0 || (branch.ahead ?? 0) > 0) return null;
     const isDefault = tab()?.branches?.some(item => item.current && item.isDefault) ?? false;
     if (isDefault && requests.upstreamOf(props.tabId)?.remote === info.remote) return null;
     return requests.forBranch(props.tabId) === null ? `Open a ${forgeModule(info.kind).changeWord}` : null;
@@ -58,6 +59,10 @@ function NoChanges(props: { tabId: string }) {
     return { text: `Everything on ${name} is committed and matches ${branch.upstream}.`, action: { label: `Fetch ${remote}`, run: () => void git.fetch(props.tabId) } };
   });
 
+  const nextAction = createMemo(() => (changed() > 0 ? null : next().action));
+  const icon = createMemo(() => (changed() > 0 ? Files : CircleCheck));
+  const title = createMemo(() => (changed() > 0 ? "No file picked" : "No local changes"));
+  const description = createMemo(() => (changed() > 0 ? `${plural(changed(), "changed file")}. Pick one to see its changes, or check what goes into the commit.` : next().text));
   const branchName = createMemo(() => tab()?.status?.branch.name ?? null);
   const blocked = createMemo(() => tab()?.busy != null);
   const [now, setNow] = createSignal(Date.now());
@@ -91,9 +96,9 @@ function NoChanges(props: { tabId: string }) {
     <div class={styles.NoChanges}>
       <div class={styles.NoChangesBody}>
         <EmptyState
-          icon={CircleCheck}
-          title="No local changes"
-          description={next().text}
+          icon={icon()}
+          title={title()}
+          description={description()}
           actions={
             <>
               <Show when={newRequest()}>
@@ -104,7 +109,7 @@ function NoChanges(props: { tabId: string }) {
                   </Button>
                 )}
               </Show>
-              <Show when={next().action}>
+              <Show when={nextAction()}>
                 {action => <Button variant="subtle" disabled={busy()} onClick={() => action().run()}>{action().label}</Button>}
               </Show>
             </>

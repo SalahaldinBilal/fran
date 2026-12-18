@@ -254,6 +254,7 @@ function FileDiff(props: DiffPaneProps) {
     const status = tab()?.status;
     return status !== null && status !== undefined && status.all === 0;
   });
+  const changedCount = createMemo(() => (props.of || props.path !== undefined ? 0 : tab()?.status?.all ?? 0));
 
   // A changed file's new side is the file on disk, so its lines are where the editor opens, and its history starts at
   // the last commit's version of the line. A commit's lines have their history from that commit.
@@ -420,6 +421,9 @@ function FileDiff(props: DiffPaneProps) {
           </Match>
           <Match when={!computing() && nothingChanged()}>
             <NoChanges tabId={props.tabId} />
+          </Match>
+          <Match when={!computing() && changedCount() > 0}>
+            <NoChanges tabId={props.tabId} changed={changedCount()} />
           </Match>
           <Match when={!computing()}>
             <div class={styles.Center}>
