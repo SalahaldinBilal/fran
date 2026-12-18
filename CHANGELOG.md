@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Undo and Redo are now buttons in the Git tab's top bar instead of a row under the list. Their tooltips say what they take back.
 - With nothing picked in Changes, the diff side shows the last commit, recent branches and where to open the repository, like it does with no changes.
 
+### Fixed
+
+- Copying a commit's subject no longer takes a space from the author picture next to it.
+
 ## [0.5.5] - 2026-12-13
 
 ### Added

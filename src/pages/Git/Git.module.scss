@@ -527,6 +527,7 @@
   background-color: hsl(var(--author-hue) 42% 40%);
   color: hsl(var(--author-hue) 60% 94%);
   font-size: var(--font-xs);
+  user-select: none;
   font-weight: 600;
   letter-spacing: .02em;
   line-height: 1;
