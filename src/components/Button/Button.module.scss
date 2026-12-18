@@ -4,6 +4,8 @@
   justify-content: center;
   gap: 6px;
   flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
   height: var(--control-height);
   padding: 0 12px;
   margin: 0;
@@ -22,6 +24,12 @@
 
   svg {
     flex-shrink: 0;
+  }
+
+  .Label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   &:not(:disabled):active {

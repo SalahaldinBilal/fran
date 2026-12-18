@@ -9,6 +9,10 @@
   color: var(--text);
   font-size: var(--font-md);
   white-space: pre-line;
+
+  + * {
+    margin-top: 14px;
+  }
 }
 
 .Textarea {

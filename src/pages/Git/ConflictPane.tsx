@@ -1,5 +1,6 @@
 import styles from "./ConflictPane.module.scss";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from "solid-js";
+import { fullTextTooltip } from "@core/components/Tooltip/Tooltip";
 import { JSX } from "@solidjs/web";
 import { Check, CircleAlert } from "@core/icons";
 import useGitState from "@core/states/gitState";
@@ -266,6 +267,7 @@ function ConflictPane(props: { tabId: string, path: string, diff: (marks: Confli
           {option => (
             <button
               type="button"
+              ref={fullTextTooltip(() => option.label)}
               class={[styles.Choice, { [styles.Picked]: choices()[bar.conflict]?.kind === option.kind }]}
               onPointerEnter={() => setHovered({ conflict: bar.conflict, kind: option.kind })}
               onFocus={() => setHovered({ conflict: bar.conflict, kind: option.kind })}

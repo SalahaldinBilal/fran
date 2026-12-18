@@ -2,6 +2,7 @@ import styles from "./SegmentedControl.module.scss";
 import { For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import { LucideIcon } from "@core/icons";
+import { fullTextTooltip } from "../Tooltip/Tooltip";
 
 export type SegmentedOption<T> = {
   value: T,
@@ -32,7 +33,7 @@ function SegmentedControl<T>(props: SegmentedControlProps<T>) {
             <Show when={option().icon}>
               {icon => <Dynamic component={icon()} size={14} />}
             </Show>
-            {option().label}
+            <span ref={fullTextTooltip(() => option().label)} class={styles.Label}>{option().label}</span>
             <Show when={option().count !== undefined}>
               <span class={styles.Count}>{option().count}</span>
             </Show>

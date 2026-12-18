@@ -51,6 +51,7 @@
   color: var(--text-strong);
   font-size: var(--font-lg);
   font-weight: 600;
+  overflow-wrap: break-word;
 }
 
 .Subtitle {
@@ -66,6 +67,7 @@
   min-height: 0;
   padding: 4px 18px 18px;
   overflow-y: auto;
+  overflow-wrap: break-word;
 }
 
 .Footer {
@@ -77,6 +79,12 @@
   flex-shrink: 0;
   border-top: 1px solid var(--border);
   background-color: var(--bg-sunken);
+}
+
+// Under .Dialog so it wins over Button's own flex-shrink.
+.Dialog .Footer > * {
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 @keyframes fade {

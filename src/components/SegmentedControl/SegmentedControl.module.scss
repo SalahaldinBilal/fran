@@ -2,6 +2,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  max-width: 100%;
   height: var(--control-height);
   padding: 2px;
   border: 1px solid var(--border);
@@ -23,6 +24,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-width: 0;
   height: 100%;
   padding: 0 12px;
   border-radius: var(--radius-sm);
@@ -50,6 +52,11 @@
       color: var(--accent-strong);
     }
   }
+}
+
+.Label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .Count {

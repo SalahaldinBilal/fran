@@ -1229,7 +1229,7 @@ function useGitStateInner() {
         title: `Switch to ${to} with your changes?`,
         message: `You have ${plural(changed, "changed file")}. Bring them to ${to}, or stash them on ${from} and get them back when you return.`,
         confirmLabel: "Bring them",
-        otherLabel: `Stash on ${from}`,
+        otherLabel: "Stash them",
         option: "Do this every time",
       });
       if (!answer) return false;

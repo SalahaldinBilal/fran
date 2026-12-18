@@ -5,6 +5,7 @@ import { ChevronRight } from "@core/icons";
 import useContextMenuState, { MenuAction, MenuItem, isDisabled, isSeparator } from "@core/states/contextMenuState";
 import { Position } from "@core/types";
 import { clickOutside } from "@core/directives/clickOutside";
+import { fullTextTooltip } from "../Tooltip/Tooltip";
 
 const EDGE_MARGIN = 4;
 
@@ -85,7 +86,7 @@ function MenuList(props: MenuListProps) {
                       {icon => <Dynamic component={icon()} size={14} />}
                     </Show>
                   </span>
-                  <span class={styles.Label}>{entry().label}</span>
+                  <span ref={fullTextTooltip(() => entry().label)} class={styles.Label}>{entry().label}</span>
                   <Show when={entry().hint}>
                     <span class={styles.Hint}>{entry().hint}</span>
                   </Show>

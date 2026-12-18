@@ -1,6 +1,7 @@
 import styles from "./Button.module.scss";
 import { JSX } from "@solidjs/web";
-import { tooltip } from "../Tooltip/Tooltip";
+import { children, createMemo, createSignal, flush } from "solid-js";
+import { childCutsOff, tooltip } from "../Tooltip/Tooltip";
 
 export type ButtonVariant = "ghost" | "subtle" | "primary" | "danger";
 
@@ -20,11 +21,16 @@ export type ButtonProps = {
 };
 
 function Button(props: ButtonProps) {
-  const attachTooltip = tooltip(() => props.tooltip);
+  const [cutLabel, setCutLabel] = createSignal<string | null>(null, { ownedWrite: true });
+  const attachTooltip = tooltip(() => props.tooltip ?? cutLabel());
+  const resolved = children(() => props.children);
+  // Text gets its own span, so a long label ends in an ellipsis instead of overflowing.
+  const content = createMemo(() => resolved.toArray().map(child => (typeof child === "string" || typeof child === "number" ? <span class={styles.Label}>{child}</span> : child)));
 
   return (
     <button
       ref={button => {
+        button.addEventListener("pointerenter", () => flush(() => setCutLabel(childCutsOff(button) ? button.textContent : null)));
         attachTooltip(button);
         props.ref?.(button);
       }}
@@ -39,7 +45,7 @@ function Button(props: ButtonProps) {
       aria-label={props.icon ? props.tooltip : undefined}
       onClick={event => props.onClick?.(event)}
     >
-      {props.children}
+      {content()}
     </button>
   );
 }
