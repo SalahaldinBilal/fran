@@ -22,7 +22,7 @@ import BlamePane from "./BlamePane";
 import CommitPane from "./CommitPane";
 import StashList from "./StashList";
 import StashPane from "./StashPane";
-import UndoBar from "./UndoBar";
+import UndoButtons from "./UndoButtons";
 import OperationBar from "./OperationBar";
 import RequestList from "./RequestList";
 import RequestPane from "./RequestPane";
@@ -130,6 +130,7 @@ function Git(props: { tabId: string }) {
           </span>
         </Show>
         <Show when={checkout()}>
+          <UndoButtons tabId={props.tabId} />
           <Button icon size="sm" tooltip="Discarded work" onClick={() => git.openDiscarded(props.tabId)}>
             <ArchiveRestore size={15} />
           </Button>
@@ -267,7 +268,7 @@ function Git(props: { tabId: string }) {
                 <div class={[styles.SideView, { [styles.Hidden]: view() !== "requests" }]}>
                   <RequestList tabId={props.tabId} />
                 </div>
-              </Show>              <UndoBar tabId={props.tabId} />
+              </Show>
             </div>
             {/* Blame covers whichever right side opened it, which stays as it was underneath. */}
             <div class={[styles.DiffPane, { [styles.Hidden]: view() !== "changes" || blaming() }]}>

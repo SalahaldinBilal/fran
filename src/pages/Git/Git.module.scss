@@ -518,66 +518,6 @@
   min-height: 0;
 }
 
-// Under both views, so a branch change made from History can be taken back there too.
-.UndoBar {
-  display: flex;
-  flex-shrink: 0;
-  align-items: stretch;
-  height: 34px;
-  border-top: 1px solid var(--border);
-  background-color: var(--bg);
-}
-
-.UndoMain {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 0 12px;
-  border: none;
-  background: none;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--font-sm);
-  text-align: left;
-  cursor: pointer;
-  transition: var(--transition-colors);
-
-  &:hover:not(:disabled) {
-    background-color: var(--surface-hover);
-    color: var(--text);
-  }
-
-  &:disabled {
-    cursor: default;
-  }
-}
-
-.UndoText {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.UndoKeys {
-  flex-shrink: 0;
-  color: var(--text-faint);
-  font-size: var(--font-xs);
-}
-
-// Split from the Undo part by the same line as the panels, so it reads as a second control.
-.RedoButton {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  border-left: 1px solid var(--border);
-}
-
 .AuthorBadge {
   display: inline-flex;
   align-items: center;
@@ -1830,40 +1770,96 @@
   font-size: var(--font-sm);
 }
 
-.Description {
-  min-height: 64px;
-  max-height: 200px;
-  padding: 7px 10px;
+.DescriptionBox {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   background-color: var(--control);
+  transition: var(--transition-colors);
+
+  &:focus-within {
+    border-color: var(--accent-line);
+    box-shadow: var(--focus-ring);
+  }
+}
+
+.Description {
+  min-height: 89px;
+  max-height: 225px;
+  padding: 7px 10px 32px;
+  border: none;
+  background: none;
   color: var(--text);
   font: inherit;
   font-size: var(--font-sm);
   resize: vertical;
   outline: none;
-  transition: var(--transition-colors);
-
-  &:focus {
-    border-color: var(--accent-line);
-    box-shadow: var(--focus-ring);
-  }
 
   &::placeholder {
     color: var(--text-faint);
   }
 }
 
+.DescriptionCorner {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  button:disabled {
+    cursor: progress;
+  }
+
+  // Nested so it wins over Button's own variant rules.
+  .AmendOn {
+    border-color: var(--accent-line);
+    background-color: var(--accent-soft);
+    color: var(--accent-strong);
+
+    &:not(:disabled):hover {
+      background-color: var(--accent-soft);
+      color: var(--accent-strong);
+    }
+  }
+}
+
+.CommitBox {
+  .CommitButton:disabled {
+    cursor: not-allowed;
+  }
+
+  .CommitWaiting {
+    font-variant-numeric: tabular-nums;
+    cursor: progress;
+
+    &:disabled {
+      opacity: 1;
+    }
+  }
+}
+
+.CommitBalance {
+  flex-shrink: 0;
+  width: 15px;
+}
+
 .CommitPrinted {
   overflow: hidden;
+  margin-top: -2px;
   color: var(--text-faint);
   font-size: var(--font-xs);
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.AddCoAuthors {
-  margin: -4px 0 -4px auto;
+.CommitWaited {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .CoAuthorsField {
@@ -1957,14 +1953,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.AmendRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-muted);
-  font-size: var(--font-sm);
 }
 
 .Diff {

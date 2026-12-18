@@ -1,6 +1,6 @@
 import styles from "./Git.module.scss";
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
-import { GitCommit, ShieldAlert, UserPlus } from "@core/icons";
+import { GitCommit, Pencil, ShieldAlert, UserPlus } from "@core/icons";
 import useGitState from "@core/states/gitState";
 import useForgeState from "@core/states/forgeState";
 import { BranchAccess } from "@core/types";
@@ -8,9 +8,8 @@ import { createMentions } from "./MentionSuggestions";
 import CoAuthors from "./CoAuthors";
 import { plural } from "@core/helpers";
 import { IS_MAC } from "@core/helpers/platform";
-import Button from "@core/components/Button/Button";
+import Button, { ButtonVariant } from "@core/components/Button/Button";
 import Input from "@core/components/Input/Input";
-import Toggle from "@core/components/Switch/Switch";
 import Spinner from "@core/components/Spinner/Spinner";
 import { fullTextTooltip } from "@core/components/Tooltip/Tooltip";
 
@@ -63,11 +62,12 @@ function CommitBox(props: { tabId: string }) {
   });
   // A commit that takes this long is usually waiting for a hook.
   const slow = createMemo(() => committing() !== null && seconds() >= SLOW_SECONDS);
-  const progress = createMemo(() => {
-    const running = committing();
-    return running && (slow() ? `${running.label}, ${seconds()} s` : running.label);
-  });
-  const printed = createMemo(() => (slow() ? committing()?.line ?? null : null));
+  const printed = createMemo(() => committing()?.line ?? null);
+  const waited = createMemo(() => (printed() ? `${seconds()} s` : `Waiting ${seconds()} s`));
+  const waitedText = createMemo(() => (printed() ? `${waited()} · ${printed()}` : waited()));
+  const commitVariant = createMemo<ButtonVariant>(() => (committing() ? "subtle" : "primary"));
+  const commitClass = createMemo(() => (committing() ? styles.CommitWaiting : styles.CommitButton));
+  const amendClass = createMemo(() => (amend() ? styles.AmendOn : undefined));
   const branchName = createMemo(() => status()?.branch.name ?? "detached HEAD");
   const place = createMemo(() => git.placeOf(props.tabId));
   const mentions = createMentions(place);
@@ -125,18 +125,30 @@ function CommitBox(props: { tabId: string }) {
         readOnly={committing() !== null}
         spellcheck
       />
-      <textarea
-        class={styles.Description}
-        value={tab()?.description ?? ""}
-        placeholder="Description"
-        readonly={committing() !== null}
-        spellcheck="true"
-        onInput={event => {
-          git.setDraft(props.tabId, { description: event.currentTarget.value });
-          mentions.look(event.currentTarget, text => git.setDraft(props.tabId, { description: text }));
-        }}
-        onBlur={mentions.close}
-      />
+      <div class={styles.DescriptionBox}>
+        <textarea
+          class={styles.Description}
+          value={tab()?.description ?? ""}
+          placeholder="Description"
+          readonly={committing() !== null}
+          spellcheck="true"
+          onInput={event => {
+            git.setDraft(props.tabId, { description: event.currentTarget.value });
+            mentions.look(event.currentTarget, text => git.setDraft(props.tabId, { description: text }));
+          }}
+          onBlur={mentions.close}
+        />
+        <div class={styles.DescriptionCorner}>
+          <Button icon size="sm" class={amendClass()} tooltip="Amend last commit" disabled={committing() !== null} onClick={() => void git.setAmend(props.tabId, !amend())}>
+            <Pencil size={14} />
+          </Button>
+          <Show when={!namesCoAuthors()}>
+            <Button icon size="sm" tooltip="Add co-authors" disabled={committing() !== null} onClick={() => setAddingCoAuthors(true)}>
+              <UserPlus size={14} />
+            </Button>
+          </Show>
+        </div>
+      </div>
       <Show when={namesCoAuthors()}>
         <CoAuthors tabId={props.tabId} disabled={committing() !== null} onClose={() => setAddingCoAuthors(false)} />
       </Show>
@@ -146,30 +158,25 @@ function CommitBox(props: { tabId: string }) {
           {branchNote()}
         </span>
       </Show>
-      <div class={styles.AmendRow}>
-        <Toggle checked={amend()} disabled={committing() !== null} onChange={on => void git.setAmend(props.tabId, on)} />
-        <span>Amend last commit</span>
-        <Show when={!namesCoAuthors()}>
-          <Button icon size="sm" class={styles.AddCoAuthors} tooltip="Add co-authors" disabled={committing() !== null} onClick={() => setAddingCoAuthors(true)}>
-            <UserPlus size={15} />
-          </Button>
-        </Show>
-      </div>
-      <Show when={printed()}>
-        <span ref={fullTextTooltip(printed)} class={styles.CommitPrinted}>{printed()}</span>
-      </Show>
       <Button
-        variant="primary"
+        variant={commitVariant()}
+        class={commitClass()}
         disabled={disabled()}
-        style={{ opacity: committing() ? 1 : undefined, "font-variant-numeric": "tabular-nums" }}
         tooltip={blocked() ?? `To ${branchName()}, ${IS_MAC ? "Cmd" : "Ctrl"}+Enter`}
         onClick={() => void git.commit(props.tabId)}
       >
         <Show when={committing()} fallback={<GitCommit size={15} />}>
           <Spinner size={15} />
         </Show>
-        {progress() ?? label()}
+        {committing()?.label ?? label()}
+        <span class={styles.CommitBalance} />
       </Button>
+      <Show when={slow()}>
+        <span ref={fullTextTooltip(waitedText)} class={styles.CommitPrinted}>
+          <span class={styles.CommitWaited}>{waited()}</span>
+          <Show when={printed()}>{line => ` · ${line()}`}</Show>
+        </span>
+      </Show>
     </div>
   );
 }
