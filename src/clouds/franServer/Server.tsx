@@ -8,6 +8,7 @@ import { errorMessage } from "@core/helpers/errors";
 import { skipsConfirm } from "@core/helpers/platform";
 import { copyText } from "@core/helpers/clipboard";
 import { formatAgo, formatBytes, plural } from "@core/helpers";
+import { formatDate, formatDateTime } from "@core/helpers/dates";
 import useToastState from "@core/states/toastState";
 import usePromptState from "@core/states/promptState";
 import { AdminInvite, AdminLogEntry, AdminUser, Cloud, FranServerAccount, ServerRole, ServerSettings, SignupMode, UpdateServerSettings } from "@core/types";
@@ -55,11 +56,11 @@ const LOG_TEXT: Record<string, string> = {
 const MIB = 1024 * 1024;
 
 function day(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleDateString(undefined, { dateStyle: "medium" });
+  return formatDate(seconds * 1000);
 }
 
 function when(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return formatDateTime(seconds * 1000);
 }
 
 function mib(bytes: number): string {

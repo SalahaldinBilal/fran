@@ -3,12 +3,12 @@ import { Show, createEffect, createMemo, createSignal } from "solid-js";
 import { Portal } from "@solidjs/web";
 import { Calendar, X } from "@core/icons";
 import { keepInViewport } from "@core/helpers/viewport";
+import { formatDate } from "@core/helpers/dates";
 import Button from "../Button/Button";
 import MonthCalendar from "../MonthCalendar/MonthCalendar";
 import { tooltip } from "../Tooltip/Tooltip";
 import { DateParts, today, utcDate } from "../ResultGrid/views/temporal";
 
-const shownDate = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 const GAP = 4;
 
 type DateFieldProps = {
@@ -24,7 +24,7 @@ type DateFieldProps = {
 function DateField(props: DateFieldProps) {
   const [open, setOpen] = createSignal(false);
   const [place, setPlace] = createSignal({ left: 0, top: 0 });
-  const text = createMemo(() => (props.value ? shownDate.format(utcDate(props.value)) : ""));
+  const text = createMemo(() => (props.value ? formatDate(utcDate(props.value), true) : ""));
   let field!: HTMLDivElement;
   let calendar: HTMLDivElement | undefined;
 

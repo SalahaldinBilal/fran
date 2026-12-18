@@ -2,6 +2,7 @@ import styles from "./Views.module.scss";
 import { Show, createMemo, untrack } from "solid-js";
 import { Clock } from "@core/icons";
 import { ColumnMeta } from "@core/types";
+import { formatLongDate } from "@core/helpers/dates";
 import Button from "../../Button/Button";
 import { tooltip } from "../../Tooltip/Tooltip";
 import Facts, { Fact } from "./Facts";
@@ -18,8 +19,6 @@ export type TemporalViewProps = {
   editable: boolean,
   onChange: (text: string) => void,
 };
-
-const longDate = new Intl.DateTimeFormat(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
 
 type SegmentProps = {
   label: string,
@@ -168,7 +167,7 @@ function TemporalView(props: TemporalViewProps) {
   const headline = createMemo(() => {
     if (zero()) return "Zero date";
     const day = realDate();
-    return day ? longDate.format(utcDate(day)) : null;
+    return day ? formatLongDate(utcDate(day), true) : null;
   });
 
   return (

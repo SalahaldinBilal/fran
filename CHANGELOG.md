@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - While a commit runs, the Commit button turns gray and says Committing, and how long it's been waiting shows under it with the last line your hooks printed. Amend and Add co-authors moved into the corner of the description box.
 - Undo and Redo are now buttons in the Git tab's top bar instead of a row under the list. Their tooltips say what they take back.
 - With nothing picked in Changes, the diff side shows the last commit, recent branches and where to open the repository, like it does with no changes.
+- Dates and times follow your computer's own format, custom ones included, and change with it without a restart.
 
 ### Fixed
 

@@ -79,7 +79,7 @@ function RequestCommits(props: { tabId: string }) {
                         <AuthorBadges commit={current()} repository={repository()} size={26} />
                         <span class={gitStyles.CommitText}>
                           <span ref={fullTextTooltip(subject)} class={gitStyles.CommitSubject}>{subject()}</span>
-                          <span class={gitStyles.CommitMeta}><AuthorNames commit={current()} /> ·{formatAgo(current().authoredAt * 1000)}</span>
+                          <span class={gitStyles.CommitMeta}><AuthorNames commit={current()} /> · {formatAgo(current().authoredAt * 1000)}</span>
                         </span>
                         <span class={styles.CommitId}>{current().id.slice(0, 7)}</span>
                       </div>

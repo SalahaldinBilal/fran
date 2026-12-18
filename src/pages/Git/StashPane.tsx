@@ -4,6 +4,7 @@ import { Archive, ArchiveRestore, Ellipsis, FileInput } from "@core/icons";
 import useGitState, { stashTitle } from "@core/states/gitState";
 import useContextMenuState from "@core/states/contextMenuState";
 import { plural } from "@core/helpers";
+import { formatDateTime } from "@core/helpers/dates";
 import VirtualList from "@core/components/VirtualList/VirtualList";
 import Button from "@core/components/Button/Button";
 import Spinner from "@core/components/Spinner/Spinner";
@@ -28,7 +29,7 @@ function StashPane(props: { tabId: string }) {
     const current = stash();
     if (!current) return "";
     const where = current.branch ? `On ${current.branch} · ` : "";
-    return `${where}${new Date(current.createdAt * 1000).toLocaleString()} · ${plural(current.files, "file")}`;
+    return `${where}${formatDateTime(current.createdAt * 1000)} · ${plural(current.files, "file")}`;
   });
   const selectedIndex = createMemo(() => files()?.findIndex(file => file.path === tab()?.stashFile) ?? -1);
 

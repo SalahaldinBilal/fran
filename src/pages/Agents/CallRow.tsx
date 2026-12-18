@@ -11,7 +11,8 @@ import { formatDuration, plural } from "@core/helpers";
 import CodeView from "@core/components/CodeView/CodeView";
 import ResultGrid from "@core/components/ResultGrid/ResultGrid";
 import Spinner from "@core/components/Spinner/Spinner";
-import { callSummary, formatClock, outcome, replyTables } from "./agentText";
+import { callSummary, outcome, replyTables } from "./agentText";
+import { formatTime } from "@core/helpers/dates";
 
 export type CallRowProps = {
   entry: AgentHistoryEntry,
@@ -143,7 +144,7 @@ function CallRow(props: CallRowProps) {
     <div class={[styles.Call, { [styles.Open]: props.open }]}>
       <button class={styles.CallRow} onClick={() => props.onToggle()}>
         {props.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        <span class={styles.Time}>{formatClock(props.entry.at)}</span>
+        <span class={styles.Time}>{formatTime(props.entry.at)}</span>
         <span class={styles.Tool}>{props.entry.tool ?? "call"}</span>
         <span class={styles.What}>
           <Show when={summary().code}>

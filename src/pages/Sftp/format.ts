@@ -1,10 +1,9 @@
 import { FileEntry } from "@core/types";
 import { isFolder } from "@core/states/sftpState";
-
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+import { formatDateTime } from "@core/helpers/dates";
 
 export function formatModified(ms: number | null): string {
-  return ms === null ? "" : dateFormat.format(new Date(ms));
+  return ms === null ? "" : formatDateTime(ms);
 }
 
 function triple(mode: number, shift: number, special: boolean, specialChar: string): string {

@@ -1,3 +1,5 @@
+import { formatDate } from "./dates";
+
 export function isNotNullish<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined;
 }
@@ -37,7 +39,7 @@ export function formatAgo(at: number, now = Date.now()): string {
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours} h ago`;
-  return new Date(at).toLocaleDateString();
+  return formatDate(at);
 }
 
 export function keepOrder<T>(previous: T[], next: T[]): T[] {

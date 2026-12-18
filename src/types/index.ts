@@ -1,5 +1,6 @@
 export * from "./agent";
 export * from "./connection";
+export * from "./dates";
 export * from "./db";
 export * from "./errors";
 export * from "./forge";

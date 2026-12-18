@@ -2,6 +2,7 @@ import styles from "./Prompts.module.scss";
 import { For, Show, createEffect, createMemo, createSignal, createStore, snapshot } from "solid-js";
 import { ShieldAlert, ShieldCheck, ShieldQuestionMark, TriangleAlert } from "@core/icons";
 import usePromptState from "@core/states/promptState";
+import { formatDate } from "@core/helpers/dates";
 import { HopPosition } from "@core/types";
 import Modal from "../Modal/Modal";
 import Button from "../Button/Button";
@@ -162,7 +163,7 @@ function ChangedKeyPrompt() {
   const matches = createMemo(() => host() !== "" && typed().trim().toLowerCase() === host().toLowerCase());
   const trustedOn = createMemo(() => {
     const added = changedKeyRequest()?.detail.knownAdded;
-    return added ? ` on ${new Date(added).toLocaleDateString()}` : "";
+    return added ? ` on ${formatDate(added)}` : "";
   });
 
   function replace() {

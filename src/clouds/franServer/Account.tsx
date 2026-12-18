@@ -8,6 +8,7 @@ import { errorMessage } from "@core/helpers/errors";
 import { skipsConfirm } from "@core/helpers/platform";
 import { copySensitive } from "@core/helpers/clipboard";
 import { formatAgo, formatBytes, plural } from "@core/helpers";
+import { formatDate } from "@core/helpers/dates";
 import useSyncState from "@core/states/syncState";
 import usePromptState from "@core/states/promptState";
 import useToastState from "@core/states/toastState";
@@ -38,7 +39,7 @@ function osName(os: string): string {
 }
 
 function day(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleDateString(undefined, { dateStyle: "medium" });
+  return formatDate(seconds * 1000);
 }
 
 function Row(props: { icon: LucideIcon, title: string, detail: JSX.Element, badge?: JSX.Element, danger?: boolean, action: JSX.Element, children?: JSX.Element }) {

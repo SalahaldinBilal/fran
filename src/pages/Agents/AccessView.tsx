@@ -4,7 +4,7 @@ import { ChevronDown, Database, Info, Plus, RefreshCw, Search, ShieldAlert, Tria
 import { AgentAccess, AgentMode, ConnectionProfile, DatabaseRule } from "@core/types";
 import { describeConnection, withDatabaseModule } from "@core/databases";
 import { plural } from "@core/helpers";
-import { formatClock } from "./agentText";
+import { formatTime } from "@core/helpers/dates";
 import useAgentState from "@core/states/agentState";
 import useConnectionsState from "@core/states/connectionsState";
 import usePromptState from "@core/states/promptState";
@@ -126,7 +126,7 @@ function DatabasePanel(props: DatabasePanelProps) {
     const current = state();
     if (!current?.list || current.listedAt === null) return null;
     const count = needle() ? `${shown().length} of ${plural(entries().length, "database")}` : plural(entries().length, "database");
-    return `${count}, listed at ${formatClock(current.listedAt, false)}`;
+    return `${count}, listed at ${formatTime(current.listedAt, false)}`;
   });
   const emptyText = createMemo(() => (needle() ? `No database matches "${search().trim()}"` : "No databases to show"));
 

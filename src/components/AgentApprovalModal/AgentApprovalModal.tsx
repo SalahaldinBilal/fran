@@ -7,7 +7,8 @@ import { errorMessage } from "@core/helpers/errors";
 import { plural } from "@core/helpers";
 import useAgentState from "@core/states/agentState";
 import AgentMark from "@core/pages/Agents/AgentMark";
-import { formatClock, tableOf, where } from "@core/pages/Agents/agentText";
+import { tableOf, where } from "@core/pages/Agents/agentText";
+import { formatTime } from "@core/helpers/dates";
 import Modal from "../Modal/Modal";
 import Button from "../Button/Button";
 import SegmentedControl, { SegmentedOption } from "../SegmentedControl/SegmentedControl";
@@ -167,7 +168,7 @@ function ReviewDialog(props: { approval: AgentApproval }) {
             <Show when={table()}>
               <div><dt>Table</dt><dd><code>{table()}</code></dd></div>
             </Show>
-            <div><dt>Asked</dt><dd>{formatClock(props.approval.requestedAt)}</dd></div>
+            <div><dt>Asked</dt><dd>{formatTime(props.approval.requestedAt)}</dd></div>
           </dl>
         </div>
 

@@ -5,6 +5,7 @@ import { SignatureCheck } from "@core/types";
 import useGitState from "@core/states/gitState";
 import useContextMenuState from "@core/states/contextMenuState";
 import { copyText } from "@core/helpers/clipboard";
+import { formatDateTime } from "@core/helpers/dates";
 import { fileMenuItems } from "./fileMenu";
 import VirtualList from "@core/components/VirtualList/VirtualList";
 import Button from "@core/components/Button/Button";
@@ -40,7 +41,7 @@ function CommitPane(props: { tabId: string }) {
   const subject = createMemo(() => commit()?.subject ?? "");
   const date = createMemo(() => {
     const at = commit()?.authoredAt;
-    return at ? new Date(at * 1000).toLocaleString() : "";
+    return at ? formatDateTime(at * 1000) : "";
   });
   const selectedIndex = createMemo(() => files()?.findIndex(file => file.path === tab()?.commitFile) ?? -1);
   const body = createMemo(() => tab()?.commitBody ?? "");

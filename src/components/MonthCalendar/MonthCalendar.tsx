@@ -2,11 +2,11 @@ import styles from "./MonthCalendar.module.scss";
 import { For, createEffect, createMemo, createSignal, untrack } from "solid-js";
 import { ChevronLeft, ChevronRight } from "@core/icons";
 import Button from "../Button/Button";
-import { DateParts, monthGrid, sameDate, shiftMonth, today, utcDate } from "../ResultGrid/views/temporal";
+import { monthName, shortWeekdayName } from "@core/helpers/dates";
+import { DateParts, monthGrid, sameDate, shiftMonth, today } from "../ResultGrid/views/temporal";
 
-const monthTitle = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "long", timeZone: "UTC" });
-const weekdayName = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
-const WEEKDAYS = Array.from({ length: 7 }, (_, index) => weekdayName.format(utcDate({ year: 2024, month: 1, day: 1 + index })));
+const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0];
+
 
 type MonthCalendarProps = {
   selected: DateParts | null,
@@ -22,6 +22,7 @@ function MonthCalendar(props: MonthCalendarProps) {
   const [view, setView] = createSignal({ year: initial.year, month: initial.month });
   const days = createMemo(() => monthGrid(view().year, view().month));
   const todayDate = today();
+  const title = createMemo(() => `${monthName(view().month - 1)} ${view().year}`);
 
   createEffect(() => props.selected, next => {
     if (next) setView({ year: next.year, month: next.month });
@@ -37,13 +38,13 @@ function MonthCalendar(props: MonthCalendarProps) {
         <Button icon size="sm" tooltip="Previous month" onClick={() => moveView(-1)}>
           <ChevronLeft size={16} />
         </Button>
-        <span class={styles.MonthTitle}>{monthTitle.format(utcDate({ ...view(), day: 1 }))}</span>
+        <span class={styles.MonthTitle}>{title()}</span>
         <Button icon size="sm" tooltip="Next month" onClick={() => moveView(1)}>
           <ChevronRight size={16} />
         </Button>
       </div>
       <div class={styles.Weekdays}>
-        <For each={WEEKDAYS}>{name => <span>{name}</span>}</For>
+        <For each={MONDAY_FIRST}>{weekday => <span>{shortWeekdayName(weekday)}</span>}</For>
       </div>
       <div class={styles.Days}>
         <For each={days()}>

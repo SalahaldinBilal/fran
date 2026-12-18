@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod connections;
+pub mod dates;
 pub mod daylog;
 pub mod db;
 pub mod error;
@@ -533,6 +534,7 @@ pub fn run() {
             git::children::git_submodules_with_work,
             spelling::spelling_suggestions,
             spelling::spelling_add,
+            dates::date_formats,
             git::remote::git_update_submodules,
             git::remote::git_add_submodule,
             git::undo::git_undo,

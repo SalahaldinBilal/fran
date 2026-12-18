@@ -34,14 +34,6 @@ export function startOfDay(at: number): number {
   return date.getTime();
 }
 
-export function formatClock(at: number, seconds = true): string {
-  return new Date(at).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: seconds ? "2-digit" : undefined,
-  });
-}
-
 export function agentColor(name: string): string {
   let hash = 0;
   for (const character of name) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;

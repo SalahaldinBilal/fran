@@ -11,6 +11,7 @@ import { safeInvoke } from "@core/helpers/safeInvoke";
 import { errorMessage } from "@core/helpers/errors";
 import { terminalToText } from "@core/helpers/terminalText";
 import { formatBytes } from "@core/helpers";
+import { formatDateTime } from "@core/helpers/dates";
 import { TerminalLogSession } from "@core/types";
 import Select, { SelectItem } from "@core/components/Select/Select";
 import Switch from "@core/components/Switch/Switch";
@@ -30,7 +31,6 @@ const SCROLLBACK_ITEMS: SelectItem<number>[] = TERMINAL_SCROLLBACK.map(lines => 
 const LOG_DAY_ITEMS: SelectItem<number>[] = TERMINAL_LOG_DAYS.map(days => ({ value: days, label: `${days} days` }));
 
 const DAY_MS = 86_400_000;
-const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 type Viewing = { session: TerminalLogSession, text: string | null, error: string | null };
 
@@ -86,7 +86,7 @@ function TerminalLogs() {
 
   const subtitle = createMemo(() => {
     const current = viewing();
-    return current ? timeFormat.format(new Date(current.session.startedAt)) : "";
+    return current ? formatDateTime(current.session.startedAt) : "";
   });
 
   return (
@@ -120,7 +120,7 @@ function TerminalLogs() {
                 <div class={styles.LogRow}>
                   <span class={styles.LogText}>
                     <strong>{session.hostLabel}</strong>
-                    <span>{timeFormat.format(new Date(session.startedAt))}, {formatBytes(session.bytes)}</span>
+                    <span>{`${formatDateTime(session.startedAt)}, ${formatBytes(session.bytes)}`}</span>
                   </span>
                   <Button size="sm" variant="subtle" onClick={() => void view(session)}>
                     <ScrollText size={13} />

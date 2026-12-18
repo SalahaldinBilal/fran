@@ -320,7 +320,7 @@ function SubmoduleDiff(props: { tabId: string, path: string, old: string | null,
                         <AuthorBadges commit={item()} repository={changes().place} />
                         <span class={styles.CommitText}>
                           <span ref={fullTextTooltip(() => item().subject)} class={styles.CommitSubject}>{item().subject}</span>
-                          <span class={styles.CommitMeta}><AuthorNames commit={item()} /> ·{formatAgo(item().authoredAt * 1000, now())}</span>
+                          <span class={styles.CommitMeta}><AuthorNames commit={item()} /> · {formatAgo(item().authoredAt * 1000, now())}</span>
                         </span>
                       </div>
                     )}

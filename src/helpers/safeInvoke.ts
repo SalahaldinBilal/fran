@@ -1,7 +1,7 @@
 import { Channel, invoke, InvokeOptions } from "@tauri-apps/api/core";
 import {
   AgentApproval, AgentConfig, AgentDatabases, AgentHistoryEntry, AgentServerStatus, AgentSessionInfo,
-  BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, ConflictChoice, ConnectionProfile, Crumb, DatabaseInfo, DatabaseKind, DatabaseSize,
+  BatchOutcome, CatalogColumn, ColumnChoices, ColumnMeta, ConflictChoice, ConnectionProfile, Crumb, DatabaseInfo, DatabaseKind, DatabaseSize, DateFormats,
   SftpEvent,
   DesignOptions, FileEntry, HostKeyInfo, Identity, ImportOutcome, ImportPreview, KeyAlgorithm, KeyMeta, KubeContexts, Listing, ObjectInfo, SecretRefs,
   ObjectKind, ForwardRule, ObjectStructure, PortForwardInfo, Proxy, RowChange, RuleForwardInfo, SavedQuery, SecretOwner, ServerInfo,
@@ -446,6 +446,7 @@ type Commands = {
   "git_submodules_with_work": Command<{ checkout: string }, string[]>,
   "spelling_suggestions": Command<{ word: string }, string[] | null>,
   "spelling_add": Command<{ word: string }>,
+  "date_formats": Command<undefined, DateFormats>,
   "git_undo": Command<{ checkout: string, redo: boolean }, GitUndone>,
   "git_undo_warning": Command<{ checkout: string }, string | null>,
   "git_remotes": Command<{ checkout: string }, RemotesInfo>,

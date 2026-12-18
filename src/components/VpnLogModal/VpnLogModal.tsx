@@ -5,6 +5,7 @@ import useVpnState from "@core/states/vpnState";
 import useToastState from "@core/states/toastState";
 import { safeInvoke } from "@core/helpers/safeInvoke";
 import { copyText } from "@core/helpers/clipboard";
+import { formatTime } from "@core/helpers/dates";
 import { VpnLogLine } from "@core/types";
 import Modal from "../Modal/Modal";
 import Button from "../Button/Button";
@@ -19,9 +20,6 @@ const FILTERS = [
   { value: "errors" as const, label: "Errors" },
 ];
 
-function clock(at: number): string {
-  return new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
 
 function VpnLogModal() {
   const vpn = useVpnState;
@@ -125,7 +123,7 @@ function VpnLogModal() {
           <For each={shown()} fallback={<div class={styles.Empty}>{emptyText()}</div>}>
             {line => (
               <div class={[styles.Line, { [styles.Error]: line.error }]}>
-                <span class={styles.Time}>{clock(line.at)}</span>
+                <span class={styles.Time}>{formatTime(line.at)}</span>
                 <span class={[styles.Source, { [styles.Fran]: line.source === "fran" }]}>
                   {line.source === "fran" ? "Fran" : vpnName()}
                 </span>

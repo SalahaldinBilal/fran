@@ -4,6 +4,7 @@ import { JSX, Portal } from "@solidjs/web";
 import { Calendar, Code, FileText, GitBranch, MessageSquare, User, X } from "@core/icons";
 import useGitState, { emptyHistoryQuery, historyCut } from "@core/states/gitState";
 import { HistoryQuery } from "@core/types";
+import { formatDate } from "@core/helpers/dates";
 import SegmentedControl from "@core/components/SegmentedControl/SegmentedControl";
 import SuggestInput from "@core/components/SuggestInput/SuggestInput";
 import Button from "@core/components/Button/Button";
@@ -18,12 +19,8 @@ const WIDTH = 340;
 const MOST_AUTHORS = 200;
 const DAY_SECONDS = 24 * 60 * 60;
 
-// The local day a time falls on, as a chip says it.
 function dayOf(seconds: number | null): string {
-  if (seconds === null) return "";
-  const date = new Date(seconds * 1000);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return seconds === null ? "" : formatDate(seconds * 1000);
 }
 
 function partsOf(seconds: number | null): DateParts | null {

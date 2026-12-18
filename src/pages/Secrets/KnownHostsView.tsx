@@ -5,6 +5,7 @@ import useSshState from "@core/states/sshState";
 import usePromptState from "@core/states/promptState";
 import useToastState from "@core/states/toastState";
 import { HostKeyInfo } from "@core/types";
+import { formatDate } from "@core/helpers/dates";
 import Button from "@core/components/Button/Button";
 import Input from "@core/components/Input/Input";
 import EmptyState from "@core/components/EmptyState/EmptyState";
@@ -64,7 +65,7 @@ function KnownHostsView() {
         >
           <For each={filtered()}>
             {known => {
-              const added = createMemo(() => (known.added ? new Date(known.added).toLocaleDateString() : "Earlier"));
+              const added = createMemo(() => (known.added ? formatDate(known.added) : "Earlier"));
               return (
                 <div class={styles.ListRow}>
                   <div class={styles.Name}>

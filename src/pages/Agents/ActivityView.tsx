@@ -17,8 +17,9 @@ import Spinner from "@core/components/Spinner/Spinner";
 import AgentMark from "./AgentMark";
 import CallRow from "./CallRow";
 import {
-  DAY_MS, MODE_LABELS, accessLevel, approvalSummary, formatClock, isChange, lowerFirst, startOfDay, tableOf, where,
+  DAY_MS, MODE_LABELS, accessLevel, approvalSummary, isChange, lowerFirst, startOfDay, tableOf, where,
 } from "./agentText";
+import { formatLongDate, formatTime } from "@core/helpers/dates";
 
 type CallFilter = "all" | "changes" | "failed";
 
@@ -112,7 +113,7 @@ function WaitingRow(props: { approval: AgentApproval, showAgent: boolean }) {
     <div class={styles.Call}>
       <button class={styles.CallRow} onClick={() => agent.review(props.approval.id)}>
         <ChevronRight size={14} />
-        <span class={styles.Time}>{formatClock(props.approval.requestedAt)}</span>
+        <span class={styles.Time}>{formatTime(props.approval.requestedAt)}</span>
         <span class={styles.Tool}>{props.approval.tool}</span>
         <span class={styles.What}>
           <Show when={summary().code}>
@@ -146,7 +147,7 @@ function ActivityView() {
 
   const isToday = createMemo(() => day() === startOfDay(now()));
   const dayLabel = createMemo(() => {
-    const date = new Date(day()).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+    const date = formatLongDate(day());
     return isToday() ? `Today, ${date}` : date;
   });
 
@@ -210,13 +211,13 @@ function ActivityView() {
   const meta = createMemo(() => {
     const open = openSession();
     if (open) {
-      return `Opened ${formatClock(open.openedAt, false)}, last used ${formatAgo(open.lastUsed, now())}, ${MODE_LABELS[mode() ?? "off"]}`;
+      return `Opened ${formatTime(open.openedAt, false)}, last used ${formatAgo(open.lastUsed, now())}, ${MODE_LABELS[mode() ?? "off"]}`;
     }
     const closed = pastSession();
     if (closed?.closedHow && closed.closedAt) {
-      return `Opened ${formatClock(closed.openedAt, false)}, ${lowerFirst(closed.closedHow)} at ${formatClock(closed.closedAt, false)}`;
+      return `Opened ${formatTime(closed.openedAt, false)}, ${lowerFirst(closed.closedHow)} at ${formatTime(closed.closedAt, false)}`;
     }
-    if (closed) return `Opened ${formatClock(closed.openedAt, false)}`;
+    if (closed) return `Opened ${formatTime(closed.openedAt, false)}`;
     return "Every agent and session";
   });
 
@@ -325,8 +326,8 @@ function ActivityView() {
                     <div class={styles.SessionName}><span class={styles.SessionAgent}>{session.agent}</span></div>
                     <div class={styles.SessionSub}>
                       <b>{where(session.connectionName, session.database)}</b>
-                      <Show when={session.closedHow && session.closedAt} fallback={`, opened at ${formatClock(session.openedAt, false)}`}>
-                        , {lowerFirst(session.closedHow ?? "")} at {formatClock(session.closedAt ?? 0, false)}
+                      <Show when={session.closedHow && session.closedAt} fallback={`, opened at ${formatTime(session.openedAt, false)}`}>
+                        , {lowerFirst(session.closedHow ?? "")} at {formatTime(session.closedAt ?? 0, false)}
                       </Show>
                     </div>
                   </div>
