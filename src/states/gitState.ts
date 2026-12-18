@@ -2917,9 +2917,12 @@ function useGitStateInner() {
   async function discard(tabId: string, paths: string[]) {
     if (paths.length === 0) return;
     const what = paths.length === 1 ? paths[0] : plural(paths.length, "file");
+    const checkout = tab(tabId)?.checkout;
+    const withWork = checkout ? (await safeInvoke("git_submodules_with_work", { checkout }).catch(() => [] as string[])).filter(path => paths.includes(path)) : [];
+    const inside = withWork.length === 0 ? "" : ` The changes inside ${withWork.length === 1 ? withWork[0] : plural(withWork.length, "submodule")} go too.`;
     const confirmed = await usePromptState.confirm({
       title: `Discard changes to ${what}?`,
-      message: "They go back to how they are in the last commit. Fran keeps a copy for 30 days.",
+      message: `They go back to how they are in the last commit.${inside} Fran keeps a copy for 30 days.`,
       confirmLabel: "Discard",
       danger: true,
     });
@@ -2941,13 +2944,6 @@ function useGitStateInner() {
     });
     if (!left) return;
     if (left.toUpdate.length > 0) await updateSubmodules(tabId, left.toUpdate);
-    if (left.withWork.length > 0) {
-      const [first] = left.withWork;
-      const named = left.withWork.length === 1 ? first : plural(left.withWork.length, "submodule");
-      const open = left.withWork.length === 1 ? { label: `Open ${first}`, run: () => void openSubmodule(tabId, first) } : undefined;
-      const has = left.withWork.length === 1 ? "has" : "have";
-      pushToast(`${named} still ${has} changes inside. Discard them in the submodule itself.`, "info", 8000, open);
-    }
   }
 
   // The dialog that lists discarded work, and for which tab.

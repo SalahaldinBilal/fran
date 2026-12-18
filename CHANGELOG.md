@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Copying a commit's subject no longer takes a space from the author picture next to it.
 - Files and commits in a submodule's changes have a right-click menu, and right-clicking no longer reloads the diff. Commits in a comparison have one too.
 - Wrapped lines in diffs no longer leave a blank row after their indent, and their wrapped part lines up under it.
+- Submodules follow `ignore` from `.gitmodules`, so one set to `dirty` no longer shows as changed for work inside it.
+- Discarding a submodule also throws away the changes inside it and puts it back on its recorded commit, with a copy kept like for files. Undo brings both back. Before, Undo could remove the submodule's folder.
 - Long branch names and other long text no longer push buttons, dialogs, menus and conflict choices past their edges. The text is cut short and shown whole on hover.
 
 ## [0.5.5] - 2026-12-13

@@ -101,6 +101,9 @@ pub enum Step {
         /// Discarded work put back from its copy, so taking this step puts back what that replaced.
         #[serde(default)]
         restored: bool,
+        /// Submodules discarded, with where each one's HEAD was. `files` holds the work inside them.
+        #[serde(default)]
+        submodules: Vec<(Vec<u8>, Head)>,
     },
 }
 
@@ -159,7 +162,7 @@ impl Step {
             Self::StoreStash { message, .. } => format!("bringing back stash \"{}\"", stash_name(message)),
             Self::Discard { files, restored: true, .. } => format!("restoring {}", files_named(&files.iter().map(|(path, _)| path.clone()).collect::<Vec<_>>())),
             Self::Discard { files, lines: true, .. } => format!("discarding lines in {}", files.first().map(|(path, _)| shown(path)).unwrap_or_default()),
-            Self::Discard { files, .. } => format!("discarding {}", files_named(&files.iter().map(|(path, _)| path.clone()).collect::<Vec<_>>())),
+            Self::Discard { files, submodules, .. } => format!("discarding {}", files_named(&outside_submodules(files.iter().map(|(path, _)| path.clone()), submodules))),
         }
     }
 }
@@ -212,6 +215,12 @@ fn moved(what: &str) -> GitError {
     GitError::general(format!("{what} changed since, so this would throw that away"))
 }
 
+/// The paths not inside a submodule, and the submodules' folders.
+fn outside_submodules(paths: impl Iterator<Item = Vec<u8>>, submodules: &[(Vec<u8>, Head)]) -> Vec<Vec<u8>> {
+    let inside = |path: &[u8]| submodules.iter().any(|(folder, _)| path.len() > folder.len() && path.starts_with(folder) && path[folder.len()] == b'/');
+    paths.filter(|path| !inside(path)).chain(submodules.iter().map(|(folder, _)| folder.clone())).collect()
+}
+
 fn without_slash(path: &[u8]) -> &[u8] {
     path.strip_suffix(b"/").unwrap_or(path)
 }
@@ -239,6 +248,65 @@ impl Checkout {
         }
         let commit = self.command().args(["rev-parse", "--verify", "HEAD"]).text().await?;
         Ok(Head::Detached { commit: commit.trim().to_string() })
+    }
+
+    /// With `discarding`, changes to files that differ between the two commits are thrown away.
+    pub(crate) async fn switch_to(&self, head: &Head, discarding: bool) -> GitResult<()> {
+        let command = self.command().args(["switch", "--quiet"]).args(discarding.then_some("--discard-changes"));
+        let command = match head {
+            Head::Branch { name } => command.arg("--no-guess").arg(name),
+            Head::Detached { commit } => command.args(["--detach", "--end-of-options"]).arg(commit),
+        };
+        command.run().await?;
+        Ok(())
+    }
+
+    /// Where each submodule's HEAD is. One that can't be read is left out.
+    pub(crate) async fn submodule_heads(&self, folders: &[Vec<u8>]) -> Vec<(Vec<u8>, Head)> {
+        let mut heads = Vec::new();
+        for folder in folders {
+            let Ok(inside) = self.submodule_checkout(&shown(folder)).await else { continue };
+            if let Ok(head) = inside.head().await {
+                heads.push((folder.clone(), head));
+            }
+            inside.close().await;
+        }
+        heads
+    }
+
+    /// Checks out the commit the index records for a submodule, like `submodule update`. One whose commit isn't there
+    /// stays as it is, for the window to update.
+    pub(crate) async fn check_out_recorded(&self, folder: &[u8]) {
+        let Ok(recorded) = self.command().args(["rev-parse", "--verify", "--quiet"]).arg(format!(":{}", shown(folder))).text().await else { return };
+        let Ok(inside) = self.submodule_checkout(&shown(folder)).await else { return };
+        let target = Head::Detached { commit: recorded.trim().to_string() };
+        let on = match inside.head().await {
+            Ok(Head::Detached { commit }) => commit == recorded.trim(),
+            Ok(Head::Branch { .. }) => inside.commit_of("HEAD").await.as_deref() == Some(recorded.trim()),
+            Err(_) => false,
+        };
+        if !on {
+            let _ = inside.switch_to(&target, false).await;
+        }
+        inside.close().await;
+    }
+
+    /// Only `files` may be changed inside, since they were just copied and are put back after.
+    async fn put_submodule_heads(&self, heads: &[(Vec<u8>, Head)], files: &[Vec<u8>]) -> GitResult<()> {
+        for (folder, head) in heads {
+            let inside = self.submodule_checkout(&shown(folder)).await?;
+            let switched = async {
+                let changed = inside.refresh().await?;
+                if let Some(other) = changed.entries().map(|entry| [folder.as_slice(), b"/", entry.path].concat()).find(|path| !files.contains(path)) {
+                    return Err(moved(&shown(&other)));
+                }
+                if inside.head().await.ok().as_ref() == Some(head) { Ok(()) } else { inside.switch_to(head, true).await }
+            };
+            let switched = switched.await;
+            inside.close().await;
+            switched?;
+        }
+        Ok(())
     }
 
     /// The commit a ref or `HEAD` points at, None when it doesn't exist.
@@ -376,11 +444,7 @@ impl Checkout {
                 if let Some(branch) = &remake {
                     self.make_branch(branch).await?;
                 }
-                let command = match &from {
-                    Head::Branch { name } => self.command().args(["switch", "--quiet", "--no-guess"]).arg(name),
-                    Head::Detached { commit } => self.command().args(["switch", "--quiet", "--detach", "--end-of-options"]).arg(commit),
-                };
-                command.run().await?;
+                self.switch_to(&from, false).await?;
                 if let Some(branch) = &created {
                     self.delete_unmoved(branch).await?;
                 }
@@ -453,7 +517,7 @@ impl Checkout {
                 let message = self.drop_stash_again(&id).await?;
                 Ok((Undone::default(), Some(Step::DropStash { id, message })))
             }
-            Step::Discard { kept, index, staged, files, lines, restored } => {
+            Step::Discard { kept, index, staged, files, lines, restored, submodules } => {
                 let changed: Vec<String> = files.iter().filter(|(path, then)| fingerprint(&absolute(self.root(), without_slash(path))) != *then).map(|(path, _)| shown(path)).collect();
                 if !changed.is_empty() {
                     let named = match changed.as_slice() {
@@ -463,19 +527,23 @@ impl Checkout {
                     return Err(GitError::general(format!("{named} changed since, so this would throw that away")));
                 }
                 let paths: Vec<Vec<u8>> = files.into_iter().map(|(path, _)| path).collect();
+                // A submodule's own files aren't in this repository's index.
+                let indexed = outside_submodules(paths.iter().cloned(), &submodules);
                 if let Some(staged) = &staged {
-                    staged_since(among(&paths, &self.index_differs(staged).await?))?;
+                    staged_since(among(&indexed, &self.index_differs(staged).await?))?;
                 }
                 // What's there now is kept too, so the step can be taken again. Without room for it, there's no redo.
                 let kept_now = discarded.keep_for_redo(self.root(), paths.clone()).await.ok();
                 let index_now = if index.is_some() { self.index_tree().await } else { None };
+                let heads_now = self.submodule_heads(&submodules.iter().map(|(folder, _)| folder.clone()).collect::<Vec<_>>()).await;
+                self.put_submodule_heads(&submodules, &paths).await?;
                 discarded.restore(kept, self.root(), paths.clone()).await?;
                 if let Some(tree) = &index {
-                    self.reset_paths(tree, &paths).await?;
+                    self.reset_paths(tree, &indexed).await?;
                 }
                 let staged_now = if index_now.is_some() { self.index_tree().await } else { None };
                 let files = self.fingerprints(&paths);
-                let back = kept_now.map(|kept| Step::Discard { kept, index: index_now, staged: staged_now, files, lines, restored });
+                let back = kept_now.map(|kept| Step::Discard { kept, index: index_now, staged: staged_now, files, lines, restored, submodules: heads_now });
                 Ok((Undone::default(), back))
             }
         }

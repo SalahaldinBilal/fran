@@ -285,7 +285,7 @@ impl Checkout {
 
     fn status(&self, folded: bool) -> GitCommand {
         let untracked = if folded { "--untracked-files=normal" } else { "--untracked-files=all" };
-        self.command().args(["status", "--porcelain=v2", "-z", "--ignore-submodules=none", untracked]).limit(STATUS_LIMIT).background()
+        self.command().args(["status", "--porcelain=v2", "-z", untracked]).limit(STATUS_LIMIT).background()
     }
 
     /// Waits for a switch that's running.

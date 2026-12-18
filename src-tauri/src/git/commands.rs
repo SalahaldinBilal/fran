@@ -1003,23 +1003,18 @@ pub async fn git_discard(manager: State<'_, Arc<GitManager>>, checkout: String, 
     repo.done(repo.checkout().discard(paths.clone(), staged_too, keep).await?);
     let mut left = DiscardedSubmodules::default();
     let Ok(after) = repo.checkout().refresh().await else { return Ok(left) };
-    for entry in paths.iter().filter_map(|path| after.find(path)).filter(|entry| entry.submodule.is) {
-        if entry.submodule.modified || entry.submodule.untracked {
-            left.with_work.push(shown(entry.path));
-        } else if entry.submodule.moved {
-            left.to_update.push(shown(entry.path));
-        }
+    for entry in paths.iter().filter_map(|path| after.find(path)).filter(|entry| entry.submodule.is && entry.submodule.moved) {
+        left.to_update.push(shown(entry.path));
     }
     Ok(left)
 }
 
-/// Git only discards a submodule's recorded commit, so the window checks out that commit in `to_update`. Work inside
-/// one isn't this repository's to discard.
+/// Discarding throws away the work inside a submodule and checks out its recorded commit. One whose commit isn't
+/// there yet is in `to_update`, for the window to fetch and check out.
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscardedSubmodules {
     to_update: Vec<String>,
-    with_work: Vec<String>,
 }
 
 #[tauri::command]

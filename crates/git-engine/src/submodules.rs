@@ -353,6 +353,49 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_submodule_follows_the_ignore_rule_in_gitmodules() {
+        let (repo, _, commits) = app_with_library().await;
+        std::fs::write(repo.dir().join("vendor/lib/lib.txt"), "edited\n").unwrap();
+        std::fs::write(repo.dir().join("vendor/lib/new.txt"), "new\n").unwrap();
+        let checkout = Checkout::open(repo.program(), repo.dir()).await.unwrap();
+        repo.git(&["config", "--file", ".gitmodules", "submodule.vendor/lib.ignore", "none"]).await;
+        let snapshot = checkout.refresh().await.unwrap();
+        let entry = snapshot.find(b"vendor/lib").expect("work inside shows with ignore = none");
+        assert!(entry.submodule.modified && entry.submodule.untracked);
+
+        repo.git(&["config", "--file", ".gitmodules", "submodule.vendor/lib.ignore", "dirty"]).await;
+        assert!(checkout.refresh().await.unwrap().find(b"vendor/lib").is_none(), "work inside is left out with ignore = dirty");
+
+        repo.command_in(&repo.dir().join("vendor/lib")).args(["checkout", "--quiet", "--force", &commits[1]]).run().await.unwrap();
+        assert!(checkout.refresh().await.unwrap().find(b"vendor/lib").is_some_and(|entry| entry.submodule.moved), "a moved commit still shows");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn discarding_a_submodule_throws_away_the_work_inside_and_undo_brings_it_and_its_commit_back() {
+        let (repo, _, commits) = app_with_library().await;
+        let library = repo.dir().join("vendor/lib");
+        repo.command_in(&library).args(["checkout", "--quiet", &commits[1]]).run().await.unwrap();
+        std::fs::write(library.join("lib.txt"), "edited\n").unwrap();
+        std::fs::write(library.join("new.txt"), "new\n").unwrap();
+        let checkout = Checkout::open(repo.program(), repo.dir()).await.unwrap();
+        checkout.refresh().await.unwrap();
+        let kept = Arc::new(crate::discarded::Discarded::new(repo.folder().join("kept")));
+        let head = || async { repo.command_in(&library).args(["rev-parse", "HEAD"]).text().await.unwrap().trim().to_string() };
+        let read = |name: &str| std::fs::read_to_string(library.join(name)).ok().map(|text| text.replace("\r\n", "\n"));
+
+        let step = checkout.discard(vec![b"vendor/lib".to_vec()], true, Some(kept.clone())).await.unwrap().expect("a step to undo");
+        assert_eq!((read("lib.txt").as_deref(), read("new.txt"), head().await), (Some("one\n"), None, commits[0].clone()), "clean, on its recorded commit");
+        assert!(checkout.refresh().await.unwrap().find(b"vendor/lib").is_none());
+
+        let (_, back) = checkout.undo(step, kept.clone()).await.unwrap();
+        assert_eq!((read("lib.txt").as_deref(), read("new.txt").as_deref(), head().await), (Some("edited\n"), Some("new\n"), commits[1].clone()), "Undo puts back the work and the commit it was on");
+        assert!(std::fs::exists(repo.dir().join("vendor/lib/.git")).unwrap(), "the submodule's folder stays");
+
+        checkout.undo(back.expect("a step to redo"), kept).await.unwrap();
+        assert_eq!((read("lib.txt").as_deref(), read("new.txt"), head().await), (Some("one\n"), None, commits[0].clone()), "Redo throws it away again");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_submodule_that_isnt_set_up_is_set_up_at_its_recorded_commit_and_a_removed_one_goes() {
         let (repo, _, commits) = app_with_library().await;
         // Git only clones a submodule from a local folder when the user's own config allows it, so this one is set up

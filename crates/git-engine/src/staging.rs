@@ -57,6 +57,15 @@ fn ignore_pattern(path: &[u8]) -> Vec<u8> {
     pattern
 }
 
+/// A submodule's changed files, by its own paths and by this repository's.
+#[derive(Clone)]
+struct SubmoduleWork {
+    checkout: Arc<Checkout>,
+    outer: Vec<Vec<u8>>,
+    tracked: Vec<Vec<u8>>,
+    untracked: Vec<Vec<u8>>,
+}
+
 impl Checkout {
     async fn has_commits(&self) -> GitResult<bool> {
         Ok(self.reads().info(b"HEAD").await?.is_some())
@@ -124,19 +133,77 @@ impl Checkout {
         let paths = if staged_too { with_originals(&snapshot, paths) } else { paths };
         let untracked: Vec<Vec<u8>> = paths.iter().filter(|path| snapshot.find(path).is_some_and(|entry| entry.kind == Kind::Untracked)).cloned().collect();
         let tracked: Vec<Vec<u8>> = paths.iter().filter(|path| !untracked.contains(path)).cloned().collect();
-        // A submodule's folder is its own repository, which discarding here never changes, so it isn't copied.
-        let copied: Vec<Vec<u8>> = paths.iter().filter(|path| !snapshot.find(path).is_some_and(|entry| entry.submodule.is)).cloned().collect();
+        let folders: Vec<Vec<u8>> = paths.iter().filter(|path| snapshot.find(path).is_some_and(|entry| entry.submodule.is)).cloned().collect();
+        let inside = self.submodule_work(&snapshot, &folders).await?;
+        // A submodule's folder is copied as the files changed in it, never whole.
+        let files: Vec<Vec<u8>> = paths.iter().filter(|path| !folders.contains(path)).cloned().chain(inside.iter().flat_map(|work| work.outer.clone())).collect();
+        let heads = self.submodule_heads(&folders).await;
         let kept = match &keep {
-            Some(keep) => Some(keep.keep(self.root(), copied).await?),
-            None => None,
+            Some(keep) => keep.keep(self.root(), files.clone()).await.map(Some),
+            None => Ok(None),
         };
-        self.write(move |checkout| async move {
-            let index = if staged_too { checkout.index_tree().await } else { None };
-            checkout.discard_now(staged_too, &tracked, &untracked).await?;
-            let staged = if index.is_some() { checkout.index_tree().await } else { None };
-            Ok(kept.map(|kept| Step::Discard { kept, index, staged, files: checkout.fingerprints(&paths), lines: false, restored: false }))
-        })
-        .await
+        let submodules = inside.clone();
+        let moved = folders.clone();
+        let discarded = match kept {
+            Ok(kept) => {
+                self.write(move |checkout| async move {
+                    let index = if staged_too { checkout.index_tree().await } else { None };
+                    checkout.discard_now(staged_too, &tracked, &untracked).await?;
+                    for work in &submodules {
+                        work.checkout.discard_now(true, &work.tracked, &work.untracked).await?;
+                    }
+                    for folder in &moved {
+                        checkout.check_out_recorded(folder).await;
+                    }
+                    let staged = if index.is_some() { checkout.index_tree().await } else { None };
+                    Ok(kept.map(|kept| Step::Discard { kept, index, staged, files: checkout.fingerprints(&files), lines: false, restored: false, submodules: heads }))
+                })
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        for work in inside {
+            work.checkout.close().await;
+        }
+        discarded
+    }
+
+    /// What's changed inside each submodule in `folders` that has work, from its own checkout, which the caller closes.
+    async fn submodule_work(&self, snapshot: &Snapshot, folders: &[Vec<u8>]) -> GitResult<Vec<SubmoduleWork>> {
+        let mut found = Vec::new();
+        for folder in folders {
+            if !snapshot.find(folder).is_some_and(|entry| entry.submodule.modified || entry.submodule.untracked) {
+                continue;
+            }
+            let read = async {
+                let checkout = self.submodule_checkout(&String::from_utf8_lossy(folder)).await?;
+                let inner = match checkout.refresh().await {
+                    Ok(inner) => inner,
+                    Err(error) => {
+                        checkout.close().await;
+                        return Err(error);
+                    }
+                };
+                let mut work = SubmoduleWork { checkout, outer: Vec::new(), tracked: Vec::new(), untracked: Vec::new() };
+                // A submodule inside this one is left as it is.
+                for entry in inner.entries().filter(|entry| !entry.submodule.is) {
+                    work.outer.push([folder.as_slice(), b"/", entry.path].concat());
+                    let list = if entry.kind == Kind::Untracked { &mut work.untracked } else { &mut work.tracked };
+                    list.push(entry.path.to_vec());
+                }
+                Ok(work)
+            };
+            match read.await {
+                Ok(work) => found.push(work),
+                Err(error) => {
+                    for work in found {
+                        work.checkout.close().await;
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(found)
     }
 
     async fn discard_now(&self, staged_too: bool, tracked: &[Vec<u8>], untracked: &[Vec<u8>]) -> GitResult<()> {
@@ -208,7 +275,7 @@ impl Checkout {
                 Ok(checkout.fingerprints(&[compared.path]))
             })
             .await?;
-        Ok(kept.map(|kept| Step::Discard { kept, index: None, staged: None, files, lines: true, restored: false }))
+        Ok(kept.map(|kept| Step::Discard { kept, index: None, staged: None, files, lines: true, restored: false, submodules: Vec::new() }))
     }
 
     async fn apply_lines_now(&self, compared: &Comparison, diff: &Diff, picks: &Picks, action: LinesAction) -> GitResult<()> {

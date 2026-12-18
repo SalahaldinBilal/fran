@@ -347,7 +347,7 @@ type Commands = {
   "git_set_all_included": Command<Omit<ListShown, "order"> & { checkout: string, included: boolean }, StatusSummary>,
   "git_set_lines": Command<{ checkout: string, diff: number, lines: PickedLines, included: boolean }, { off: PickedLines, status: StatusSummary }>,
   "git_apply_lines": Command<{ checkout: string, diff: number, lines: PickedLines, action: LinesAction, withoutCopy: boolean }>,
-  "git_discard": Command<{ checkout: string, paths: string[], stagedToo: boolean, withoutCopy: boolean }, { toUpdate: string[], withWork: string[] }>,
+  "git_discard": Command<{ checkout: string, paths: string[], stagedToo: boolean, withoutCopy: boolean }, { toUpdate: string[] }>,
   "git_discarded_list": Command<{ checkout: string }, KeptWork[]>,
   "git_restore_discarded": Command<{ checkout: string, name: string, withoutCopy: boolean }>,
   // Returns the new commit's id. `printed` gets the last line git or a hook printed.
