@@ -2102,7 +2102,8 @@ function useGitStateInner() {
         putRemotes(state, remotes);
         state.fetchError = null;
       });
-      // A fetch or pull brings tags along.
+      // Remote branches can come, go or move without the current branch changing. A fetch or pull brings tags along.
+      void loadBranches(tabId);
       if (kind !== "push") void loadTags(tabId);
       return true;
     } catch (error) {

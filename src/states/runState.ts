@@ -9,7 +9,8 @@ import useChangeRequestState from "./changeRequestState";
 import usePromptState from "./promptState";
 import useToastState from "./toastState";
 
-export type LoadedLog = { log: StepLog | null, error: string | null };
+// `left` is how many more reads a log gets once its step is done, since what was read while it ran isn't all of it.
+export type LoadedLog = { log: StepLog | null, error: string | null, left: number };
 
 // The Actions view of one Git tab.
 export type RunsTab = {
@@ -39,6 +40,8 @@ const STILL_GOING: CheckStatus[] = ["queued", "running", "waiting"];
 // GitHub answers a started workflow before the run exists, so the list is asked again a few times.
 const STARTED_TRIES = 5;
 const STARTED_EVERY_MS = 2000;
+// GitHub can take a moment to hand out the log of a step that just finished.
+const FINISHED_LOG_TRIES = 6;
 
 export function isGoing(status: CheckStatus): boolean {
   return STILL_GOING.includes(status);
@@ -230,7 +233,7 @@ function useRunStateInner() {
     });
   }
 
-  async function loadLog(tabId: string, job: number, step: number) {
+  async function loadLog(tabId: string, job: number, step: number, running = false) {
     const current = tab(tabId);
     const id = current?.picked;
     const repository = current?.repositoryId;
@@ -240,12 +243,15 @@ function useRunStateInner() {
       const log = await safeInvoke("forge_step_log", { repository, job, step });
       setPicked(tabId, id, state => {
         const known = state.logs[key];
-        if (known?.log) reconcile({ log, error: null }, null)(known);
-        else state.logs[key] = { log, error: null };
+        const read = { log, error: null, left: running ? FINISHED_LOG_TRIES : 0 };
+        if (known?.log) reconcile(read, null)(known);
+        else state.logs[key] = read;
       });
     } catch (error) {
       setPicked(tabId, id, state => {
-        state.logs[key] = { log: state.logs[key]?.log ?? null, error: errorMessage(error) };
+        const known = state.logs[key];
+        const left = running ? FINISHED_LOG_TRIES : Math.max(0, (known?.left ?? 0) - 1);
+        state.logs[key] = { log: known?.log ?? null, error: errorMessage(error), left };
       });
     }
   }

@@ -45,6 +45,7 @@ pub struct Checkout {
     reads: GitProgramReads,
     converters: Converters,
     ignored: Mutex<IgnoredFolders>,
+    same_content: Mutex<crate::same_content::Compared>,
     refreshing: Mutex<()>,
     writing: Mutex<()>,
     switches: watch::Sender<Switches>,
@@ -133,6 +134,7 @@ impl Checkout {
             root,
             git_dir,
             common_dir,
+            same_content: Mutex::default(),
             refreshing: Mutex::new(()),
             writing: Mutex::new(()),
             switches: watch::Sender::new(Switches::default()),
@@ -231,6 +233,10 @@ impl Checkout {
         &self.converters
     }
 
+    pub(crate) fn same_content(&self) -> &Mutex<crate::same_content::Compared> {
+        &self.same_content
+    }
+
     pub(crate) fn attributes(&self) -> &Attributes {
         &self.attributes
     }
@@ -269,6 +275,7 @@ impl Checkout {
         let task = tokio::spawn(async move {
             let result = {
                 let _turn = checkout.write_turn().await;
+                checkout.settle_same_content().await;
                 work(checkout.clone()).await
             };
             let _ = checkout.refresh().await;
@@ -319,7 +326,7 @@ impl Checkout {
             }
         };
         self.status_millis.store(started.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
-        let mut snapshot = snapshot;
+        let mut snapshot = self.without_same_content(snapshot).await;
         snapshot.branch.operation = crate::operation::read(&self.git_dir, snapshot.branch.name.as_deref());
         self.unread.send_if_modified(|unread| unread.take().is_some());
         Ok(self.publish(snapshot))
@@ -361,7 +368,7 @@ impl Checkout {
                 (asked, fresh)
             }
         };
-        Ok(self.publish(current.replacing(&asked, &fresh)))
+        Ok(self.publish(current.replacing(&asked, &self.without_same_content(fresh).await)))
     }
 
     /// A folder that's one row in `current` is asked about as one row again.
@@ -591,6 +598,33 @@ mod tests {
 
         repo.write(".gitignore", "");
         assert_eq!(changed(&checkout, &[".gitignore"]).await, [".M .gitignore", ".? dir/new/x.log", "RM dir2/renamed.txt"]);
+    }
+
+    /// A build writes its files with other line endings than git checked them out with.
+    #[tokio::test]
+    async fn a_file_whose_line_endings_only_changed_on_disk_isnt_listed_and_doesnt_stop_a_branch_switch() {
+        let repo = TestRepo::new().await;
+        repo.git(&["config", "core.autocrlf", "true"]).await;
+        repo.write("dist/worker.js", "one\r\ntwo\r\n");
+        repo.write("dist/main.js", "one\r\ntwo\r\n");
+        repo.commit_all("first").await;
+        repo.git(&["switch", "--quiet", "--create", "other"]).await;
+        repo.write("dist/worker.js", "one\r\ntwo\r\nthree\r\n");
+        repo.commit_all("second").await;
+        repo.git(&["switch", "--quiet", "main"]).await;
+        let checkout = open(&repo).await;
+        checkout.refresh().await.unwrap();
+
+        repo.write("dist/worker.js", "one\ntwo\n");
+        repo.write("dist/main.js", "one\n2\n");
+        assert_eq!(changed(&checkout, &["dist/worker.js", "dist/main.js"]).await, [".M dist/main.js"]);
+        repo.write("dist/worker.js", "one\nTWO\n");
+        assert_eq!(changed(&checkout, &["dist/worker.js"]).await, [".M dist/main.js", ".M dist/worker.js"]);
+        repo.write("dist/worker.js", "one\ntwo\n");
+        assert_eq!(changed(&checkout, &["dist/worker.js"]).await, [".M dist/main.js"]);
+
+        checkout.switch_branch("other".into(), false).await.unwrap();
+        assert_eq!(list(&checkout.snapshot()), [".M dist/main.js"]);
     }
 
     #[tokio::test]

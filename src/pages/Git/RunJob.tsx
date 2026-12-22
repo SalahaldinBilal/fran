@@ -17,7 +17,7 @@ import { openMenuBelow } from "./RepoPicker";
 
 // Lines of a step's log shown at first, from its end, since the end is where a step fails.
 const LOG_TAIL = 4000;
-const STREAM_MS = 2000;
+const STREAM_MS = 5000;
 const TICK_MS = 1000;
 
 function marked(text: string, query: string): JSX.Element {
@@ -62,12 +62,12 @@ function StepLogView(props: { tabId: string, job: Job, step: RunStep, query: str
   const rows = createMemo(() => shownLines(lines(), from()));
   const query = createMemo(() => props.query.trim().toLowerCase());
   const skipped = createMemo(() => props.step.status === "skipped");
-  // A running step whose log GitHub won't give yet isn't a failure, so it gets no error mark.
-  const failed = createMemo(() => Boolean(loaded()?.error) && !live());
+  // GitHub has no log for a running step until it's done or has printed a lot, so that isn't a failure.
+  const later = createMemo(() => Boolean(loaded()?.error) && live());
+  const failed = createMemo(() => Boolean(loaded()?.error) && !live() && loaded()?.left === 0);
   const waitingText = createMemo(() => {
-    const error = loaded()?.error;
-    if (error) return live() ? "The log shows when this step is done." : error;
-    return "Reading the log";
+    if (later()) return "The log shows when this step is done, or sooner if it's long.";
+    return (failed() && loaded()?.error) || "Reading the log";
   });
   // Lines inside a closed group are left out, unless the search finds them.
   const visible = createMemo(() => rows().filter(row => row.fold === null || openFolds()[row.fold] || (query() && row.line.text.toLowerCase().includes(query()))));
@@ -91,7 +91,7 @@ function StepLogView(props: { tabId: string, job: Job, step: RunStep, query: str
       fallback={
         <Show when={!skipped()} fallback={<div class={styles.Note}>This step didn't run.</div>}>
           <div class={[styles.LogWaiting, { [styles.Failed]: failed() }]}>
-            <Show when={failed()} fallback={<Show when={!loaded()?.error}><Spinner size={14} /></Show>}>
+            <Show when={failed()} fallback={<Show when={!later()}><Spinner size={14} /></Show>}>
               <CircleAlert size={14} />
             </Show>
             <span>{waitingText()}</span>
@@ -168,12 +168,11 @@ function RunJob(props: { tabId: string, job: Job, forgeLabel: string }) {
     return parts.filter(Boolean).join(" · ");
   });
   const ticker = setInterval(() => setNow(Date.now()), TICK_MS);
-  // The running step's log is read again while it's open and the window shows.
+  // The running step's log is read again while it's open and the window shows, and once it's done until all of it is here.
   const streamer = setInterval(() => {
     if (document.visibilityState !== "visible") return;
     for (const step of props.job.steps) {
-      const loaded = logs()[logKey(props.job.id, step.number)];
-      if (step.status === "running" && open()[step.number] && !loaded?.error) void runs.loadLog(props.tabId, props.job.id, step.number);
+      if (open()[step.number] && (step.status === "running" || unfinished(step))) read(step);
     }
   }, STREAM_MS);
   onCleanup(() => {
@@ -189,9 +188,18 @@ function RunJob(props: { tabId: string, job: Job, forgeLabel: string }) {
     return !waiting(step) && step.status !== "skipped";
   }
 
+  function read(step: RunStep) {
+    void runs.loadLog(props.tabId, props.job.id, step.number, step.status === "running");
+  }
+
+  // Done, but its log was only read while it ran.
+  function unfinished(step: RunStep): boolean {
+    return step.status !== "running" && (logs()[logKey(props.job.id, step.number)]?.left ?? 0) > 0;
+  }
+
   function load(step: RunStep) {
     const loaded = logs()[logKey(props.job.id, step.number)];
-    if (readable(step) && (!loaded || (!loaded.log && step.status !== "running"))) void runs.loadLog(props.tabId, props.job.id, step.number);
+    if (readable(step) && (!loaded || unfinished(step) || (!loaded.log && step.status !== "running"))) read(step);
   }
 
   // A job opens at its failed steps, or the one running.

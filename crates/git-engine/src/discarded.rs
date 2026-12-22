@@ -121,7 +121,7 @@ impl Checkout {
             let current = if keep_current { discarded.keep(checkout.root(), paths.clone()).await? } else { None };
             discarded.restore(Some(name), checkout.root(), paths.clone()).await?;
             let files = checkout.fingerprints(&paths);
-            Ok(keep_current.then_some(Step::Discard { kept: current, index: None, staged: None, files, lines: false, restored: true, submodules: Vec::new() }))
+            Ok(keep_current.then_some(Step::Discard { kept: current, index: None, staged: None, files, lines: false, restored: true, submodules: Vec::new(), conflicts: Vec::new() }))
         })
         .await
     }

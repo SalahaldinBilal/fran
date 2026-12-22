@@ -14,6 +14,7 @@ use crate::discarded::Discarded;
 use crate::error::{GitError, GitResult};
 use crate::message::CommitMessage;
 use crate::paths::{absolute, is_within, nul_list};
+use crate::status::{Kind, Snapshot};
 use crate::tags::Tag;
 
 const FROM_STDIN: [&str; 2] = ["--pathspec-from-file=-", "--pathspec-file-nul"];
@@ -104,6 +105,9 @@ pub enum Step {
         /// Submodules discarded, with where each one's HEAD was. `files` holds the work inside them.
         #[serde(default)]
         submodules: Vec<(Vec<u8>, Head)>,
+        /// Conflicted paths with their versions in the index, each as `mode id stage`. `index` can't hold those.
+        #[serde(default)]
+        conflicts: Vec<(Vec<u8>, Vec<String>)>,
     },
 }
 
@@ -219,6 +223,14 @@ fn moved(what: &str) -> GitError {
 fn outside_submodules(paths: impl Iterator<Item = Vec<u8>>, submodules: &[(Vec<u8>, Head)]) -> Vec<Vec<u8>> {
     let inside = |path: &[u8]| submodules.iter().any(|(folder, _)| path.len() > folder.len() && path.starts_with(folder) && path[folder.len()] == b'/');
     paths.filter(|path| !inside(path)).chain(submodules.iter().map(|(folder, _)| folder.clone())).collect()
+}
+
+pub(crate) fn conflicts_among(snapshot: &Snapshot, paths: &[Vec<u8>]) -> Vec<(Vec<u8>, Vec<String>)> {
+    let versions = |path: &Vec<u8>| match snapshot.find(path)?.kind {
+        Kind::Unmerged(sides) => Some(sides.iter().zip(1..).filter(|(side, _)| side.mode != 0).map(|(side, stage)| format!("{:06o} {} {stage}", side.mode, side.oid)).collect()),
+        _ => None,
+    };
+    paths.iter().filter_map(|path| Some((path.clone(), versions(path)?))).collect()
 }
 
 fn without_slash(path: &[u8]) -> &[u8] {
@@ -338,6 +350,15 @@ impl Checkout {
         }
         let command = self.command().args(["reset", "--quiet"]).args(FROM_STDIN).arg(tree).env("GIT_LITERAL_PATHSPECS", "1");
         command.stdin(nul_list(paths)).run().await?;
+        Ok(())
+    }
+
+    async fn put_conflicts(&self, conflicts: &[(Vec<u8>, Vec<String>)]) -> GitResult<()> {
+        for (path, _) in conflicts {
+            self.set_index(path, None).await?;
+        }
+        let lines = conflicts.iter().flat_map(|(path, versions)| versions.iter().flat_map(move |version| [version.as_bytes(), b"\t", path, b"\0"].concat()));
+        self.command().args(["update-index", "-z", "--index-info"]).stdin(lines.collect::<Vec<u8>>()).run().await?;
         Ok(())
     }
 
@@ -517,7 +538,7 @@ impl Checkout {
                 let message = self.drop_stash_again(&id).await?;
                 Ok((Undone::default(), Some(Step::DropStash { id, message })))
             }
-            Step::Discard { kept, index, staged, files, lines, restored, submodules } => {
+            Step::Discard { kept, index, staged, files, lines, restored, submodules, conflicts } => {
                 let changed: Vec<String> = files.iter().filter(|(path, then)| fingerprint(&absolute(self.root(), without_slash(path))) != *then).map(|(path, _)| shown(path)).collect();
                 if !changed.is_empty() {
                     let named = match changed.as_slice() {
@@ -538,12 +559,17 @@ impl Checkout {
                 let heads_now = self.submodule_heads(&submodules.iter().map(|(folder, _)| folder.clone()).collect::<Vec<_>>()).await;
                 self.put_submodule_heads(&submodules, &paths).await?;
                 discarded.restore(kept, self.root(), paths.clone()).await?;
-                if let Some(tree) = &index {
-                    self.reset_paths(tree, &indexed).await?;
+                let conflicts_now = if lines || restored { Vec::new() } else { conflicts_among(&self.snapshot(), &indexed) };
+                match &index {
+                    Some(tree) => self.reset_paths(tree, &indexed).await?,
+                    None => self.reset_paths("HEAD", &conflicts_now.iter().map(|(path, _)| path.clone()).collect::<Vec<_>>()).await?,
+                }
+                if !conflicts.is_empty() {
+                    self.put_conflicts(&conflicts).await?;
                 }
                 let staged_now = if index_now.is_some() { self.index_tree().await } else { None };
                 let files = self.fingerprints(&paths);
-                let back = kept_now.map(|kept| Step::Discard { kept, index: index_now, staged: staged_now, files, lines, restored, submodules: heads_now });
+                let back = kept_now.map(|kept| Step::Discard { kept, index: index_now, staged: staged_now, files, lines, restored, submodules: heads_now, conflicts: conflicts_now });
                 Ok((Undone::default(), back))
             }
         }
@@ -775,6 +801,49 @@ mod tests {
 
         let (_, undo_again) = checkout.undo(redo.unwrap(), kept(&repo)).await.unwrap();
         assert!(checkout.snapshot().is_empty());
+        checkout.undo(undo_again.unwrap(), kept(&repo)).await.unwrap();
+        assert_eq!(letters(&checkout), before);
+    }
+
+    #[tokio::test]
+    async fn conflicted_files_are_discarded_whichever_side_deleted_them_and_undo_brings_the_conflicts_back() {
+        let repo = TestRepo::new().await;
+        for path in ["both.txt", "we deleted.txt", "they deleted.txt"] {
+            repo.write(path, "base\n");
+        }
+        repo.commit_all("first").await;
+        repo.git(&["switch", "--quiet", "--create", "other"]).await;
+        repo.write("both.txt", "theirs\n");
+        repo.write("we deleted.txt", "theirs\n");
+        repo.remove("they deleted.txt");
+        repo.write("both added.txt", "theirs\n");
+        repo.commit_all("theirs").await;
+        repo.git(&["switch", "--quiet", "main"]).await;
+        repo.write("both.txt", "ours\n");
+        repo.remove("we deleted.txt");
+        repo.write("they deleted.txt", "ours\n");
+        repo.write("both added.txt", "ours\n");
+        repo.commit_all("ours").await;
+        assert!(repo.command().args(["merge", "--quiet", "other"]).run().await.is_err());
+        let checkout = open(&repo).await;
+        let before = letters(&checkout);
+        assert_eq!(before, ["AA both added.txt", "UU both.txt", "UD they deleted.txt", "DU we deleted.txt"]);
+        let on_disk = |path: &str| std::fs::read_to_string(repo.dir().join(path)).ok();
+        let marked = on_disk("both.txt");
+
+        let paths = ["both.txt", "we deleted.txt", "they deleted.txt", "both added.txt"].map(|path| path.as_bytes().to_vec()).to_vec();
+        let step = checkout.discard(paths, true, Some(kept(&repo))).await.unwrap().unwrap();
+        assert!(letters(&checkout).is_empty());
+        for path in ["both.txt", "they deleted.txt", "both added.txt"] {
+            assert_eq!(on_disk(path).as_deref(), Some("ours\n"), "{path}");
+        }
+        assert_eq!(on_disk("we deleted.txt"), None);
+
+        let (_, redo) = checkout.undo(step, kept(&repo)).await.unwrap();
+        assert_eq!(letters(&checkout), before);
+        assert_eq!(on_disk("both.txt"), marked);
+        let (_, undo_again) = checkout.undo(redo.unwrap(), kept(&repo)).await.unwrap();
+        assert!(letters(&checkout).is_empty());
         checkout.undo(undo_again.unwrap(), kept(&repo)).await.unwrap();
         assert_eq!(letters(&checkout), before);
     }

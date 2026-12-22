@@ -53,19 +53,31 @@ pub enum Content {
 }
 
 impl Checkout {
+    /// Whether git may store other bytes for a file than it has on disk.
+    pub(crate) async fn converts(&self, path: &[u8]) -> bool {
+        let config = self.config();
+        self.attributes().of(path).await.is_ok_and(|attributes| needs_git(&attributes, &config) || endings(&attributes, &config) != Endings::Keep)
+    }
+
     pub(super) async fn stamp(&self, path: &[u8], side: Side) -> Stamp {
-        let file = absolute(self.root(), path);
-        let found = match side {
-            Side::Worktree => crate::fs::off_thread(move || crate::fs::symlink_metadata(file)).await.ok(),
-            _ => None,
-        };
-        match found {
-            Some(found) => {
-                let modified = found.modified.and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |time| time.as_nanos());
-                Stamp::OnDisk { size: found.len, modified, attributes: self.attributes().generation() }
-            }
-            None => Stamp::Fixed(side),
+        match side {
+            Side::Worktree => self.stamps(&[path]).await.pop().unwrap_or(Stamp::Fixed(side)),
+            _ => Stamp::Fixed(side),
         }
+    }
+
+    /// Of the files on disk, looked at in one go.
+    pub(crate) async fn stamps(&self, paths: &[&[u8]]) -> Vec<Stamp> {
+        let files: Vec<PathBuf> = paths.iter().map(|path| absolute(self.root(), path)).collect();
+        let attributes = self.attributes().generation();
+        let stamp = move |file: &PathBuf| match crate::fs::symlink_metadata(file) {
+            Ok(found) => {
+                let modified = found.modified.and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |time| time.as_nanos());
+                Stamp::OnDisk { size: found.len, modified, attributes }
+            }
+            Err(_) => Stamp::Fixed(Side::Worktree),
+        };
+        crate::fs::off_thread(move || Ok(files.iter().map(stamp).collect())).await.unwrap_or_else(|_| vec![Stamp::Fixed(Side::Worktree); paths.len()])
     }
 
     /// The stored bytes of a side, as they are. For pictures and other files that aren't compared by line.

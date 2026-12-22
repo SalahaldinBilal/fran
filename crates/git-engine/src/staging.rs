@@ -13,7 +13,7 @@ use crate::error::{GitError, GitResult};
 use crate::oid::Oid;
 use crate::paths::{absolute, nul_list, to_os};
 use crate::status::{Kind, Section, Snapshot};
-use crate::undo::Step;
+use crate::undo::{Step, conflicts_among};
 
 const FROM_STDIN: [&str; 2] = ["--pathspec-from-file=-", "--pathspec-file-nul"];
 
@@ -143,6 +143,7 @@ impl Checkout {
             None => Ok(None),
         };
         let submodules = inside.clone();
+        let conflicts = conflicts_among(&snapshot, &paths);
         let moved = folders.clone();
         let discarded = match kept {
             Ok(kept) => {
@@ -156,7 +157,7 @@ impl Checkout {
                         checkout.check_out_recorded(folder).await;
                     }
                     let staged = if index.is_some() { checkout.index_tree().await } else { None };
-                    Ok(kept.map(|kept| Step::Discard { kept, index, staged, files: checkout.fingerprints(&files), lines: false, restored: false, submodules: heads }))
+                    Ok(kept.map(|kept| Step::Discard { kept, index, staged, files: checkout.fingerprints(&files), lines: false, restored: false, submodules: heads, conflicts }))
                 })
                 .await
             }
@@ -207,6 +208,14 @@ impl Checkout {
     }
 
     async fn discard_now(&self, staged_too: bool, tracked: &[Vec<u8>], untracked: &[Vec<u8>]) -> GitResult<()> {
+        let snapshot = self.snapshot();
+        // A conflict in a file the last commit doesn't have. `restore` refuses those.
+        let not_ours = |path: &Vec<u8>| staged_too && snapshot.find(path).is_some_and(|entry| matches!(entry.kind, Kind::Unmerged([_, ours, _]) if ours.mode == 0));
+        let (gone, tracked): (Vec<Vec<u8>>, Vec<Vec<u8>>) = tracked.iter().cloned().partition(not_ours);
+        if !gone.is_empty() {
+            let command = self.command().args(["rm", "--force", "--quiet", "--ignore-unmatch"]).args(FROM_STDIN).env("GIT_LITERAL_PATHSPECS", "1");
+            command.stdin(nul_list(gone.iter().map(Vec::as_slice))).run().await?;
+        }
         if !tracked.is_empty() {
             let list = nul_list(tracked.iter().map(Vec::as_slice));
             let command = match (staged_too, self.has_commits().await?) {
@@ -217,7 +226,7 @@ impl Checkout {
             };
             command.env("GIT_LITERAL_PATHSPECS", "1").stdin(list).run().await?;
             if staged_too && !self.has_commits().await? {
-                remove_files(self, tracked).await?;
+                remove_files(self, &tracked).await?;
             }
         }
         remove_files(self, untracked).await
@@ -275,7 +284,7 @@ impl Checkout {
                 Ok(checkout.fingerprints(&[compared.path]))
             })
             .await?;
-        Ok(kept.map(|kept| Step::Discard { kept, index: None, staged: None, files, lines: true, restored: false, submodules: Vec::new() }))
+        Ok(kept.map(|kept| Step::Discard { kept, index: None, staged: None, files, lines: true, restored: false, submodules: Vec::new(), conflicts: Vec::new() }))
     }
 
     async fn apply_lines_now(&self, compared: &Comparison, diff: &Diff, picks: &Picks, action: LinesAction) -> GitResult<()> {

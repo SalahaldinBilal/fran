@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The branch list shows new and moved remote branches after a fetch, pull or push, also while it's open.
+- Files whose line endings changed only on disk, like ones a build wrote again, no longer show in Changes with nothing to commit.
+- Conflicted files can be discarded when your side had deleted them. Undo brings conflicts back as conflicts.
+- A step's log in Actions loads by itself when the step finishes, instead of showing "Not Found". A running step with a long log shows what GitHub has of it so far.
+
 ## [0.5.6] - 2026-12-18
 
 ### Added

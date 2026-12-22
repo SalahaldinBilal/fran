@@ -29,6 +29,7 @@ pub mod remote;
 pub mod remotes;
 pub mod repository;
 pub mod run;
+mod same_content;
 pub mod selection;
 pub mod speed;
 pub mod staging;
