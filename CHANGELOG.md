@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-22
+
 ### Fixed
 
 - The branch list shows new and moved remote branches after a fetch, pull or push, also while it's open.
