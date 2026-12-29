@@ -1483,6 +1483,7 @@ function useGitStateInner() {
   async function updateSubmodulesLeftBehind(tabId: string) {
     const checkout = tab(tabId)?.checkout;
     if (!checkout) return;
+
     const paths = await safeInvoke("git_submodules_left_behind", { checkout }).catch(() => []);
     if (paths.length > 0) await updateSubmodules(tabId, paths);
   }

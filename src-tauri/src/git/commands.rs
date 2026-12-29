@@ -1507,12 +1507,15 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_pull_notes_the_submodules_to_update_and_leaves_ones_the_user_moved() {
+    async fn finds_submodules_to_update_after_a_pull() {
         let dir = std::env::temp_dir().join(format!("fran-pulled-submodule-{}", uuid::Uuid::new_v4()));
-        let (library, origin, app) = (dir.join("library"), dir.join("app.git"), dir.join("app"));
+        let library = dir.join("library");
+        let origin = dir.join("app.git");
+        let app = dir.join("app");
         for folder in [&library, &origin, &app] {
             std::fs::create_dir_all(folder).unwrap();
         }
+
         let manager = GitManager::new(dir.join("data"));
         let git = manager.git().await.unwrap();
         let run = async |folder: &Path, args: &[&str]| {
@@ -1564,6 +1567,7 @@ mod tests {
         repo.checkout().refresh().await.unwrap();
         noting_submodules(&repo, repo.checkout().pull(asking(), |_| {})).await.unwrap();
         assert_eq!(left_behind(), Vec::<String>::new());
+
         manager.close_all();
         let _ = std::fs::remove_dir_all(&dir);
     }
