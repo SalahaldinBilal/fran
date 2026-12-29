@@ -1485,7 +1485,13 @@ function useGitStateInner() {
     if (!checkout) return;
 
     const paths = await safeInvoke("git_submodules_left_behind", { checkout }).catch(() => []);
-    if (paths.length > 0) await updateSubmodules(tabId, paths);
+    if (paths.length === 0) return;
+
+    const syncing = tab(tabId)?.syncing;
+    if (syncing) await remoteWork.get(syncing.operation);
+
+    const sameCheckout = tab(tabId)?.checkout === checkout;
+    if (sameCheckout) await updateSubmodules(tabId, paths);
   }
 
   async function checkOutRecordedCommit(tabId: string, path: string, event?: MouseEvent) {
