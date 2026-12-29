@@ -419,10 +419,10 @@ impl VpnManager {
             // A tunnel stuck reconnecting has already dropped its connections, and keeping it would fail every later
             // connect the same way for as long as anything holds the VPN.
             let phase = tunnel.state().phase;
-            slot.log.fran_error(if phase == Phase::Down {
-                format!("Couldn't connect: {error}")
-            } else {
-                format!("Not up in time ({phase:?}): {error}. Stopped it, so the next connect starts a new one.")
+            slot.log.fran_error(match phase {
+                Phase::Down => format!("Couldn't connect: {error}"),
+                Phase::Reconnecting => format!("Not up in time, still reconnecting: {error}. Stopped it, so the next connect starts a new one."),
+                Phase::Connecting | Phase::Up => format!("Not up in time: {error}. Stopped it, so the next connect starts a new one."),
             });
             tunnel.stop().await;
             if let Ok(mut current) = slot.tunnel.lock() {

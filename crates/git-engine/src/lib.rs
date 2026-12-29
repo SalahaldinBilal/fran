@@ -14,6 +14,8 @@ pub mod helper;
 pub mod history;
 pub mod host;
 pub mod ignored;
+#[cfg(windows)]
+pub mod in_use;
 pub mod locks;
 pub mod log;
 pub mod merging;

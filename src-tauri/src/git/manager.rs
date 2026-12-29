@@ -400,10 +400,11 @@ fn summary(version: u64, snapshot: &Snapshot, fresh: bool, selection: &Mutex<Sel
     }
 }
 
-fn same_folder(a: &Path, b: &Path) -> bool {
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => a == b,
+/// Also true for the folder itself.
+fn is_inside(path: &Path, folder: &Path) -> bool {
+    match (std::fs::canonicalize(path), std::fs::canonicalize(folder)) {
+        (Ok(path), Ok(folder)) => path.starts_with(folder),
+        _ => path.starts_with(folder),
     }
 }
 
@@ -693,11 +694,11 @@ impl GitManager {
         Ok(())
     }
 
-    /// Before a worktree is moved or removed: the open checkouts of that folder end their git processes, which Windows
-    /// would refuse it for. They keep working, starting a git per read.
+    /// Stops git in the folder and its submodules, so Windows can move or delete it. Open checkouts still work after,
+    /// they start a new git for each read.
     pub async fn release_folder(&self, folder: &Path) {
         let open: Vec<Arc<OpenRepo>> = self.open.lock().map(|open| open.values().cloned().collect()).unwrap_or_default();
-        for repo in open.into_iter().filter(|repo| same_folder(repo.checkout().root(), folder)) {
+        for repo in open.into_iter().filter(|repo| is_inside(repo.checkout().root(), folder)) {
             repo.stop_reading().await;
             repo.checkout().close().await;
         }

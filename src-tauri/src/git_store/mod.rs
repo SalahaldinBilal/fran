@@ -1,5 +1,6 @@
 //! Saved repositories. Where each one is on disk is kept apart, in `git_local.json`, since that differs per computer.
 
+mod bin;
 pub mod scan;
 
 use std::collections::HashMap;
@@ -498,7 +499,7 @@ async fn delete_repository_folder(manager: &GitManager, folder: PathBuf) -> AppR
     let deleted = if git_engine::remote::is_remote(&folder) || scan::in_wsl(&folder) {
         git_engine::fs::off_thread(move || git_engine::fs::remove_dir_all(folder)).await.map_err(|error| error.to_string())
     } else {
-        tauri::async_runtime::spawn_blocking(move || trash::delete(&folder).map_err(|error| error.to_string())).await.map_err(|error| error.to_string()).and_then(|done| done)
+        tauri::async_runtime::spawn_blocking(move || bin::move_to_bin(&folder)).await.map_err(|error| error.to_string()).and_then(|done| done)
     };
     deleted.map_err(|error| AppError::general(format!("{shown} couldn't be deleted: {error}")))
 }

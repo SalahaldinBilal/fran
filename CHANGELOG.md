@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed repository folders not deleting on Windows. The error now lists the programs using the folder.
+
 ## [0.5.7] - 2026-12-22
 
 ### Fixed
