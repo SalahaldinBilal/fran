@@ -483,6 +483,7 @@ pub fn run() {
             git::commands::git_switch_branch,
             git::commands::git_create_branch,
             git::commands::git_checkout_commit,
+            git::commands::git_submodules_left_behind,
             git::commands::git_lock_info,
             git::commands::git_remove_lock,
             git::commands::git_untrusted_folder,

@@ -1479,6 +1479,14 @@ function useGitStateInner() {
     refreshSubmodules(tabId);
   }
 
+  // After a pull, merge, rebase or undo, also one that stopped at a conflict.
+  async function updateSubmodulesLeftBehind(tabId: string) {
+    const checkout = tab(tabId)?.checkout;
+    if (!checkout) return;
+    const paths = await safeInvoke("git_submodules_left_behind", { checkout }).catch(() => []);
+    if (paths.length > 0) await updateSubmodules(tabId, paths);
+  }
+
   async function checkOutRecordedCommit(tabId: string, path: string, event?: MouseEvent) {
     if (!skipsConfirm(event)) {
       const confirmed = await usePromptState.confirm({
@@ -2196,6 +2204,7 @@ function useGitStateInner() {
     } catch (error) {
       failed(tabId, "Couldn't pull", error);
     }
+    await updateSubmodulesLeftBehind(tabId);
   }
 
   async function push(tabId: string, force = false) {
@@ -3182,6 +3191,7 @@ function useGitStateInner() {
     });
     void loadBranches(tabId);
     void loadTags(tabId);
+    await updateSubmodulesLeftBehind(tabId);
   }
 
   // Amending starts from the last commit's message.
@@ -3320,6 +3330,7 @@ function useGitStateInner() {
     void loadBranches(tabId);
     void loadTags(tabId);
     if (result?.stopped) setView(tabId, "changes");
+    await updateSubmodulesLeftBehind(tabId);
     return result;
   }
 

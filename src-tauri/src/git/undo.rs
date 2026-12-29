@@ -11,6 +11,7 @@ use git_engine::undo::{Step, Undone};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use super::commands::noting_submodules;
 use super::manager::GitManager;
 use crate::error::{AppError, AppResult};
 
@@ -211,6 +212,11 @@ pub async fn git_undo_warning(manager: State<'_, Arc<GitManager>>, checkout: Str
     })
 }
 
+/// False for commits and discards. Undoing those can put a submodule on another commit on purpose.
+fn checks_out_a_commit(step: &Step) -> bool {
+    matches!(step, Step::Switch { .. } | Step::Pull { .. } | Step::Moved { files: true, .. })
+}
+
 /// Takes the last change back, or with `redo` the last one taken back.
 #[tauri::command]
 pub async fn git_undo(manager: State<'_, Arc<GitManager>>, checkout: String, redo: bool) -> AppResult<Undone> {
@@ -229,16 +235,24 @@ pub async fn git_undo(manager: State<'_, Arc<GitManager>>, checkout: String, red
             repo.journal.lock().map_err(|_| damaged())?.taken(redo, label, Some(Last::Checks(current)));
             Ok(Undone::default())
         }
-        Some((order, label, Last::Step(step))) => match repo.checkout().undo(step.clone(), repo.discarded.clone()).await {
-            Ok((undone, back)) => {
-                repo.journal.lock().map_err(|_| damaged())?.taken(redo, label, back.map(Last::Step));
-                Ok(undone)
+        Some((order, label, Last::Step(step))) => {
+            let undoing = repo.checkout().undo(step.clone(), repo.discarded.clone());
+            let undone = match checks_out_a_commit(&step) {
+                true => noting_submodules(&repo, undoing).await,
+                false => undoing.await,
+            };
+
+            match undone {
+                Ok((undone, back)) => {
+                    repo.journal.lock().map_err(|_| damaged())?.taken(redo, label, back.map(Last::Step));
+                    Ok(undone)
+                }
+                Err(error) => {
+                    repo.journal.lock().map_err(|_| damaged())?.put_back(redo, order, label, Last::Step(step));
+                    Err(error.into())
+                }
             }
-            Err(error) => {
-                repo.journal.lock().map_err(|_| damaged())?.put_back(redo, order, label, Last::Step(step));
-                Err(error.into())
-            }
-        },
+        }
     };
     repo.undo_changed();
     result

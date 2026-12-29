@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
 use super::SharedHelper;
-use super::commands::pending_tags;
+use super::commands::{noting_submodules, pending_tags};
 use super::manager::{GitManager, OpenRepo};
 use super::transport::{Prompts, ProxyFailure, RunProxy, Transport, is_http_url};
 use crate::error::{AppError, AppResult};
@@ -383,7 +383,8 @@ pub async fn git_pull(manager: State<'_, Arc<GitManager>>, asks: State<'_, Asks>
     let (cancel, _running) = asks.start(operation);
     let progress = progress_to(Some(events.clone()));
     let access = asks.access_of(&repo, None);
-    repo.done(asked(&asks, Some(events), cancel, access, async |asking| repo.checkout().pull(asking, progress).await).await?);
+    let pulling = asked(&asks, Some(events), cancel, access, async |asking| repo.checkout().pull(asking, progress).await);
+    repo.done(noting_submodules(&repo, pulling).await?);
     refresh_remote_tags(&asks, &repo).await;
     Ok(remotes_info(&repo))
 }

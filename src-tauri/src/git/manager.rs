@@ -123,6 +123,8 @@ pub struct OpenRepo {
     pub trees: Mutex<TreeCache>,
     /// The tag names the default remote had when last asked. None until it was asked, or when asking failed.
     pub remote_tags: Mutex<Option<BTreeSet<String>>>,
+    /// Submodules the last change left off their recorded commit, for the window to update.
+    pub left_behind: Mutex<Vec<String>>,
 }
 
 /// A commit's files, by the commit and how renames were looked for.
@@ -624,6 +626,7 @@ impl GitManager {
             last_order: Mutex::new(None),
             trees: Mutex::new(TreeCache::default()),
             remote_tags: Mutex::new(None),
+            left_behind: Mutex::default(),
         });
         let id = uuid::Uuid::new_v4().to_string();
         self.lock()?.insert(id.clone(), repo.clone());
@@ -659,6 +662,7 @@ impl GitManager {
             last_order: Mutex::new(None),
             trees: Mutex::new(TreeCache::default()),
             remote_tags: Mutex::new(None),
+            left_behind: Mutex::default(),
         });
         let id = uuid::Uuid::new_v4().to_string();
         self.lock()?.insert(id.clone(), repo);

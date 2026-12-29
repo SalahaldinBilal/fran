@@ -1155,12 +1155,47 @@ fn stale_submodules(snapshot: &Snapshot) -> HashSet<String> {
         .collect()
 }
 
+fn newly_stale_submodules(repo: &OpenRepo, before: &HashSet<String>) -> Vec<String> {
+    let stale = stale_submodules(&repo.checkout().snapshot());
+
+    stale.difference(before).cloned().collect()
+}
+
 /// Runs a switch and returns the submodules it left behind the commit the new HEAD records, for the window to update.
 /// One already off its commit before, or with work inside, is left alone.
 async fn switching(repo: &OpenRepo, switch: impl Future<Output = git_engine::GitResult<git_engine::undo::Step>>) -> AppResult<Vec<String>> {
     let before = stale_submodules(&repo.checkout().snapshot());
     repo.done(Some(switch.await?));
-    Ok(stale_submodules(&repo.checkout().snapshot()).into_iter().filter(|path| !before.contains(path)).collect())
+    Ok(newly_stale_submodules(repo, &before))
+}
+
+/// Same as `switching`, for changes that can stop at a conflict. Keeps the list in `left_behind`.
+pub async fn noting_submodules<T>(repo: &OpenRepo, change: impl Future<Output = T>) -> T {
+    let before = stale_submodules(&repo.checkout().snapshot());
+    let result = change.await;
+
+    // A commit being split shows its submodule change as not committed yet.
+    let snapshot = repo.checkout().snapshot();
+    let is_splitting = snapshot.branch.operation.as_ref().is_some_and(|going| going.editing);
+    let stale = match is_splitting {
+        true => Vec::new(),
+        false => newly_stale_submodules(repo, &before),
+    };
+
+    if let Ok(mut left_behind) = repo.left_behind.lock() {
+        *left_behind = stale;
+    }
+
+    result
+}
+
+/// Returns the submodules the last change left behind, once.
+#[tauri::command]
+pub async fn git_submodules_left_behind(manager: State<'_, Arc<GitManager>>, checkout: String) -> AppResult<Vec<String>> {
+    let repo = manager.get(&checkout)?;
+    let mut left_behind = repo.left_behind.lock().map_err(|_| AppError::general("The list of submodules is damaged"))?;
+
+    Ok(std::mem::take(&mut *left_behind))
 }
 
 #[tauri::command]
@@ -1469,6 +1504,68 @@ mod tests {
         write(&CONFLICTS, "from main\n");
         git.command(app).args(commit).run().await.unwrap();
         assert!(git.command(app).args(["merge", "--no-commit", "topic"]).run().await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pull_notes_the_submodules_to_update_and_leaves_ones_the_user_moved() {
+        let dir = std::env::temp_dir().join(format!("fran-pulled-submodule-{}", uuid::Uuid::new_v4()));
+        let (library, origin, app) = (dir.join("library"), dir.join("app.git"), dir.join("app"));
+        for folder in [&library, &origin, &app] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let manager = GitManager::new(dir.join("data"));
+        let git = manager.git().await.unwrap();
+        let run = async |folder: &Path, args: &[&str]| {
+            let settings = ["-c", "user.name=Fran", "-c", "user.email=fran@corp.example", "-c", "commit.gpgSign=false", "-c", "protocol.file.allow=always"];
+            git.command(folder).args(settings).args(args.iter().copied()).text().await.unwrap().trim().to_string()
+        };
+
+        run(&library, &["init", "--quiet", "--initial-branch=main"]).await;
+        let mut commits = Vec::new();
+        for text in ["one", "two", "three"] {
+            std::fs::write(library.join("lib.txt"), text).unwrap();
+            run(&library, &["add", "--all"]).await;
+            run(&library, &["commit", "--quiet", "--message", text]).await;
+            commits.push(run(&library, &["rev-parse", "HEAD"]).await);
+        }
+
+        let inside = app.join("lib");
+        run(&origin, &["init", "--quiet", "--bare", "--initial-branch=main"]).await;
+        run(&app, &["init", "--quiet", "--initial-branch=main"]).await;
+        run(&app, &["submodule", "add", "--quiet", &library.to_string_lossy(), "lib"]).await;
+        for (at, message) in [(0, "Use the first version"), (1, "Use the second version")] {
+            run(&inside, &["checkout", "--quiet", &commits[at]]).await;
+            run(&app, &["add", "--all"]).await;
+            run(&app, &["commit", "--quiet", "--message", message]).await;
+        }
+        run(&app, &["remote", "add", "origin", &origin.to_string_lossy()]).await;
+        run(&app, &["push", "--quiet", "--set-upstream", "origin", "main"]).await;
+        run(&app, &["reset", "--quiet", "--hard", "HEAD~1"]).await;
+        run(&inside, &["checkout", "--quiet", &commits[0]]).await;
+
+        let (_, repo) = open_checkout(&manager, app.clone(), "r1", None, Channel::new(|_| Ok(()))).await.unwrap();
+        repo.checkout().refresh().await.unwrap();
+        let asking = || git_engine::remotes::Asking { session: None, interactive: false, cancel: None };
+        let left_behind = || std::mem::take(&mut *repo.left_behind.lock().unwrap());
+
+        let step = noting_submodules(&repo, repo.checkout().pull(asking(), |_| {})).await.unwrap().expect("a pull to undo");
+        let paths = left_behind();
+        assert_eq!(paths, ["lib"]);
+        repo.checkout().update_submodules(paths, asking(), |_| {}).await.unwrap();
+        assert_eq!(run(&inside, &["rev-parse", "HEAD"]).await, commits[1]);
+
+        noting_submodules(&repo, repo.checkout().undo(step, repo.discarded.clone())).await.unwrap();
+        let paths = left_behind();
+        assert_eq!(paths, ["lib"], "undoing the pull moves it back");
+        repo.checkout().update_submodules(paths, asking(), |_| {}).await.unwrap();
+        assert_eq!(run(&inside, &["rev-parse", "HEAD"]).await, commits[0]);
+
+        run(&inside, &["checkout", "--quiet", &commits[2]]).await;
+        repo.checkout().refresh().await.unwrap();
+        noting_submodules(&repo, repo.checkout().pull(asking(), |_| {})).await.unwrap();
+        assert_eq!(left_behind(), Vec::<String>::new());
+        manager.close_all();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Fixed repository folders not deleting on Windows. The error now lists the programs using the folder.
+- Fixed submodules staying on the old commit after a pull, merge, rebase or undo.
 
 ## [0.5.7] - 2026-12-22
 

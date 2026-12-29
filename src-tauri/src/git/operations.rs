@@ -8,6 +8,7 @@ use git_engine::status::Section;
 use serde::Serialize;
 use tauri::State;
 
+use super::commands::noting_submodules;
 use super::manager::{GitManager, OpenRepo};
 use super::remote::Asks;
 use crate::error::{AppError, AppResult};
@@ -41,7 +42,7 @@ pub async fn git_merge_preview(manager: State<'_, Arc<GitManager>>, checkout: St
 pub async fn git_merge(manager: State<'_, Arc<GitManager>>, settings: State<'_, Arc<SettingsStore>>, checkout: String, branch: String, how: MergeHow) -> AppResult<OperationResult> {
     let repo = manager.get(&checkout)?;
     remember_resolutions(&settings, &repo);
-    let outcome = repo.checkout().merge(branch, how).await?;
+    let outcome = noting_submodules(&repo, repo.checkout().merge(branch, how)).await?;
     Ok(finished(&repo, outcome))
 }
 
@@ -49,7 +50,7 @@ pub async fn git_merge(manager: State<'_, Arc<GitManager>>, settings: State<'_, 
 pub async fn git_rebase(manager: State<'_, Arc<GitManager>>, settings: State<'_, Arc<SettingsStore>>, checkout: String, onto: String) -> AppResult<OperationResult> {
     let repo = manager.get(&checkout)?;
     remember_resolutions(&settings, &repo);
-    let outcome = repo.checkout().rebase(onto).await?;
+    let outcome = noting_submodules(&repo, repo.checkout().rebase(onto)).await?;
     Ok(finished(&repo, outcome))
 }
 
@@ -58,7 +59,7 @@ pub async fn git_rebase(manager: State<'_, Arc<GitManager>>, settings: State<'_,
 pub async fn git_cherry_pick(manager: State<'_, Arc<GitManager>>, settings: State<'_, Arc<SettingsStore>>, checkout: String, commits: Vec<String>, onto: Option<String>) -> AppResult<OperationResult> {
     let repo = manager.get(&checkout)?;
     remember_resolutions(&settings, &repo);
-    let outcome = repo.checkout().cherry_pick(commits, onto).await?;
+    let outcome = noting_submodules(&repo, repo.checkout().cherry_pick(commits, onto)).await?;
     Ok(finished(&repo, outcome))
 }
 
@@ -67,7 +68,7 @@ pub async fn git_cherry_pick(manager: State<'_, Arc<GitManager>>, settings: Stat
 pub async fn git_revert(manager: State<'_, Arc<GitManager>>, settings: State<'_, Arc<SettingsStore>>, checkout: String, commits: Vec<String>) -> AppResult<OperationResult> {
     let repo = manager.get(&checkout)?;
     remember_resolutions(&settings, &repo);
-    let outcome = repo.checkout().revert(commits).await?;
+    let outcome = noting_submodules(&repo, repo.checkout().revert(commits)).await?;
     Ok(finished(&repo, outcome))
 }
 
@@ -95,7 +96,8 @@ pub async fn git_continue(manager: State<'_, Arc<GitManager>>, settings: State<'
             }
         }
     }
-    let outcome = repo.checkout().continue_operation(paths, Some(asks.server().await?)).await?;
+    let server = asks.server().await?;
+    let outcome = noting_submodules(&repo, repo.checkout().continue_operation(paths, Some(server))).await?;
     Ok(finished(&repo, outcome))
 }
 
@@ -103,13 +105,15 @@ pub async fn git_continue(manager: State<'_, Arc<GitManager>>, settings: State<'
 pub async fn git_skip(manager: State<'_, Arc<GitManager>>, settings: State<'_, Arc<SettingsStore>>, asks: State<'_, Asks>, checkout: String) -> AppResult<OperationResult> {
     let repo = manager.get(&checkout)?;
     remember_resolutions(&settings, &repo);
-    let outcome = repo.checkout().skip_commit(Some(asks.server().await?)).await?;
+    let server = asks.server().await?;
+    let outcome = noting_submodules(&repo, repo.checkout().skip_commit(Some(server))).await?;
     Ok(finished(&repo, outcome))
 }
 
 #[tauri::command]
 pub async fn git_abort(manager: State<'_, Arc<GitManager>>, checkout: String) -> AppResult<()> {
-    Ok(manager.get(&checkout)?.checkout().abort_operation().await?)
+    let repo = manager.get(&checkout)?;
+    Ok(noting_submodules(&repo, repo.checkout().abort_operation()).await?)
 }
 
 #[tauri::command]
@@ -145,6 +149,7 @@ pub async fn git_rebase_plan(manager: State<'_, Arc<GitManager>>, checkout: Stri
 pub async fn git_run_rebase_plan(manager: State<'_, Arc<GitManager>>, settings: State<'_, Arc<SettingsStore>>, asks: State<'_, Asks>, checkout: String, base: Option<String>, steps: Vec<PlanStep>) -> AppResult<OperationResult> {
     let repo = manager.get(&checkout)?;
     remember_resolutions(&settings, &repo);
-    let outcome = repo.checkout().run_rebase_plan(base, steps, asks.server().await?).await?;
+    let server = asks.server().await?;
+    let outcome = noting_submodules(&repo, repo.checkout().run_rebase_plan(base, steps, server)).await?;
     Ok(finished(&repo, outcome))
 }

@@ -453,6 +453,7 @@ type Commands = {
   "git_sync_submodules": Command<{ checkout: string }>,
   "git_unpushed_submodules": Command<{ checkout: string }, string[]>,
   "git_submodules_with_work": Command<{ checkout: string }, string[]>,
+  "git_submodules_left_behind": Command<{ checkout: string }, string[]>,
   "spelling_suggestions": Command<{ word: string }, string[] | null>,
   "spelling_add": Command<{ word: string }>,
   "date_formats": Command<undefined, DateFormats>,
