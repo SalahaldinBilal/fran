@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-30
+
 ### Added
 
 - History can show another branch or a tag without checking it out. Pick it in History's filters, or use "Show history" in its menu.
