@@ -2,16 +2,17 @@ import styles from "./HistoryFilters.module.scss";
 import { Show, createEffect, createMemo, untrack } from "solid-js";
 import { JSX, Portal } from "@solidjs/web";
 import { Calendar, Code, FileText, GitBranch, MessageSquare, User, X } from "@core/icons";
-import useGitState, { emptyHistoryQuery, historyCut } from "@core/states/gitState";
+import useGitState, { emptyHistoryQuery } from "@core/states/gitState";
 import { HistoryQuery } from "@core/types";
 import { formatDate } from "@core/helpers/dates";
-import SegmentedControl from "@core/components/SegmentedControl/SegmentedControl";
+import { nameOfRef } from "@core/helpers/git/branchName";
 import SuggestInput from "@core/components/SuggestInput/SuggestInput";
 import Button from "@core/components/Button/Button";
 import { tooltip } from "@core/components/Tooltip/Tooltip";
 import DateField from "@core/components/DateField/DateField";
 import { DateParts } from "@core/components/ResultGrid/views/temporal";
 import CheckBox from "./CheckBox";
+import HistoryBranchField from "./HistoryBranchField";
 
 const GAP = 4;
 const EDGE = 8;
@@ -52,6 +53,10 @@ function Clearable(props: { shown: boolean, label: string, onClear: () => void, 
 export function filterChips(query: HistoryQuery): { label: string, clear: Partial<HistoryQuery> }[] {
   const chips: { label: string, clear: Partial<HistoryQuery> }[] = [];
   if (query.allBranches) chips.push({ label: "All branches", clear: { allBranches: false } });
+  if (query.branch) {
+    const kind = query.branch.startsWith("refs/tags/") ? "Tag" : "Branch";
+    chips.push({ label: `${kind}: ${nameOfRef(query.branch)}`, clear: { branch: null } });
+  }
   if (query.author?.trim()) chips.push({ label: `Author: ${query.author.trim()}`, clear: { author: null } });
   if (query.since !== null && query.until !== null) chips.push({ label: `${dayOf(query.since)} to ${dayOf(query.until)}`, clear: { since: null, until: null } });
   else if (query.since !== null) chips.push({ label: `From ${dayOf(query.since)}`, clear: { since: null } });
@@ -129,7 +134,7 @@ function HistoryFilters(props: { tabId: string, anchor: HTMLElement, onClose: ()
     set({ code: { text: code?.text ?? "", regex: !(code?.regex ?? false) } });
   }
 
-  const anyOn = createMemo(() => historyCut(filter()) || filter().allBranches || Boolean(filter().path));
+  const anyOn = createMemo(() => filterChips(filter()).length > 0);
 
   return (
     <Portal>
@@ -146,12 +151,7 @@ function HistoryFilters(props: { tabId: string, anchor: HTMLElement, onClose: ()
         <div class={styles.Body}>
           <div class={styles.Row}>
             <span class={styles.Label}><GitBranch size={13} />Branches</span>
-            <SegmentedControl
-              fill
-              value={filter().allBranches}
-              options={[{ value: false, label: "This branch" }, { value: true, label: "All branches" }]}
-              onChange={allBranches => set({ allBranches })}
-            />
+            <HistoryBranchField tabId={props.tabId} />
           </div>
           <div class={styles.Row}>
             <span class={styles.Label}><User size={13} />Author</span>

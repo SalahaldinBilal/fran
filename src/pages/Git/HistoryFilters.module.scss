@@ -64,6 +64,13 @@
   font-size: var(--font-sm);
 }
 
+.Row .BranchField {
+  width: 100%;
+  background-color: var(--control);
+  font-family: inherit;
+  text-align: left;
+}
+
 .Field {
   all: unset;
   box-sizing: border-box;

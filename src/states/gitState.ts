@@ -197,12 +197,12 @@ type CompareNames = Pick<CompareState, "base" | "other" | "direct">;
 export type CompareSlot = "compare" | "incoming";
 
 export function emptyHistoryQuery(): HistoryQuery {
-  return { allBranches: false, author: null, since: null, until: null, path: null, message: null, code: null, lines: null };
+  return { allBranches: false, branch: null, author: null, since: null, until: null, path: null, message: null, code: null, lines: null };
 }
 
 // Only the current branch, uncut, is the list a drag can rearrange.
 export function plainHistory(query: HistoryQuery): boolean {
-  return !query.allBranches && !historyCut(query) && !query.path;
+  return !query.allBranches && !query.branch && !historyCut(query) && !query.path;
 }
 
 // A list cut by anything but a path or other branches has no graph, since its lines would end in nothing.
@@ -919,8 +919,18 @@ function useGitStateInner() {
       setTab(tabId, state => {
         state.branches = branches;
       });
-      // History showing every branch follows the others too, like ones a fetch moved.
-      if (moved && tab(tabId)?.historyFilter.allBranches) void reloadHistory(tabId);
+
+      const filter = tab(tabId)?.historyFilter;
+      const checkedOut = branches.find(branch => branch.current)?.name;
+      const nowCheckedOut = Boolean(checkedOut) && filter?.branch === `refs/heads/${checkedOut}`;
+      if (nowCheckedOut) {
+        setHistoryFilter(tabId, { branch: null });
+        return;
+      }
+
+      // History showing other branches follows them too, like ones a fetch moved.
+      const showsOthers = filter?.allBranches || filter?.branch;
+      if (moved && showsOthers) void reloadHistory(tabId);
     } catch {
       // The picker shows what it had, and the next change asks again.
     }
@@ -1587,7 +1597,7 @@ function useGitStateInner() {
       // A list that can't be read, like a pattern git refuses, says why. Otherwise the next change asks again.
       setTab(tabId, state => {
         state.historyReading = false;
-        if (historyCut(state.historyFilter)) {
+        if (historyCut(state.historyFilter) || state.historyFilter.branch) {
           state.historyError = errorMessage(error);
           state.commits = [];
           state.commitsEnd = true;
@@ -1815,20 +1825,37 @@ function useGitStateInner() {
     });
   }
 
-  // Commits that touched the file or folder, on whatever branches History shows.
-  // Blame open over History would hide the commits picked from the new list.
-  function showFileHistory(tabId: string, path: string) {
+  // Another branch's or a tag's commits, by its full name, like "refs/heads/main". The newest one is picked.
+  function showBranchHistory(tabId: string, branch: string) {
     setView(tabId, "history");
     closeReflog(tabId);
     closeBlame(tabId);
-    setHistoryFilter(tabId, { path, lines: null });
+    setHistoryQuery(tabId, "");
+    setTab(tabId, state => {
+      state.commit = null;
+      state.commitInfo = null;
+    });
+    setHistoryFilter(tabId, { ...emptyHistoryQuery(), branch });
+  }
+
+  // Commits that touched the file or folder, on whatever branches History shows.
+  // Blame open over History would hide the commits picked from the new list.
+  function showFileHistory(tabId: string, path: string) {
+    const current = tab(tabId);
+    // A file picked outside History is one of the checked out branch.
+    const branch = current?.view === "history" ? current.historyFilter.branch : null;
+
+    setView(tabId, "history");
+    closeReflog(tabId);
+    closeBlame(tabId);
+    setHistoryFilter(tabId, { path, lines: null, branch });
   }
 
   function showLineHistory(tabId: string, lines: LineRange) {
     setView(tabId, "history");
     closeReflog(tabId);
     closeBlame(tabId);
-    setHistoryFilter(tabId, { lines, path: null });
+    setHistoryFilter(tabId, { lines, path: null, branch: null });
   }
 
   function historyOrder(): HistoryOrder {
@@ -3369,7 +3396,11 @@ function useGitStateInner() {
   }
 
   async function cherryPick(tabId: string, commit: CommitSummary, onto: string) {
-    if (refuseWhileGoing(tabId) || !await settleChanges(tabId, onto)) return;
+    if (refuseWhileGoing(tabId)) return;
+
+    const switches = tab(tabId)?.status?.branch.name !== onto;
+    if (switches && !await settleChanges(tabId, onto)) return;
+
     await operate(tabId, `Cherry-picking ${commit.id.slice(0, 7)}`, checkout => safeInvoke("git_cherry_pick", { checkout, commits: [commit.id], onto }));
   }
 
@@ -3753,6 +3784,7 @@ function useGitStateInner() {
     stopHistory,
     showFileHistory,
     showLineHistory,
+    showBranchHistory,
     loadReflog,
     showReflog,
     closeReflog,

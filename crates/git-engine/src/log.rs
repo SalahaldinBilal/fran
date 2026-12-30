@@ -20,6 +20,8 @@ use crate::reads::ObjectKind;
 pub struct HistoryQuery {
     #[serde(default)]
     pub all_branches: bool,
+    /// Another branch or a tag by its full name, like `refs/heads/main`.
+    pub branch: Option<String>,
     pub author: Option<String>,
     /// The author's date, seconds since 1970, both ends included.
     pub since: Option<i64>,
@@ -352,7 +354,8 @@ impl Drop for HistoryReading {
 impl Checkout {
     /// Starts reading a history list. Rows come in as git finds them.
     pub async fn read_history(&self, query: HistoryQuery) -> GitResult<HistoryReading> {
-        let head = self.reads().info(b"HEAD").await?.is_some();
+        let start = HistoryQuery::text(&query.branch).unwrap_or("HEAD").to_string();
+        let start_exists = self.reads().info(start.as_bytes()).await?.is_some();
         let lines = query.lines.clone();
         if let Some(lines) = &lines {
             if lines.from == 0 || lines.to < lines.from {
@@ -361,13 +364,15 @@ impl Checkout {
             if crate::oid::Oid::parse(lines.commit.as_bytes()).is_none() {
                 return Err(GitError::general(format!("\"{}\" isn't a commit id", lines.commit)));
             }
-        } else if !head && !query.all_branches {
+        } else if !start_exists && query.branch.is_some() {
+            return Err(GitError::general("That branch or tag doesn't exist anymore"));
+        } else if !start_exists && !query.all_branches {
             return Ok(HistoryReading::finished(query));
         }
         let path = if lines.is_some() { None } else { HistoryQuery::text(&query.path).map(|path| path.trim_matches('/').to_string()) };
         // A file is followed through renames, which git only does without a graph.
         let follows = match &path {
-            Some(path) if head => matches!(self.reads().info(format!("HEAD:{path}").as_bytes()).await?, Some(info) if info.kind == ObjectKind::Blob),
+            Some(path) if start_exists => matches!(self.reads().info(format!("{start}:{path}").as_bytes()).await?, Some(info) if info.kind == ObjectKind::Blob),
             _ => false,
         };
         let graphed = !query.cut() && !follows;
@@ -403,11 +408,11 @@ impl Checkout {
             Some(lines) => command = command.arg(format!("-L{},{}:{}", lines.from, lines.to, lines.path)).arg("-s").args(["--end-of-options", &lines.commit]),
             None if query.all_branches => {
                 command = command.args(["--branches", "--remotes", "--tags"]);
-                if head {
-                    command = command.args(["--end-of-options", "HEAD"]);
+                if start_exists {
+                    command = command.args(["--end-of-options", &start]);
                 }
             }
-            None => command = command.args(["--end-of-options", "HEAD"]),
+            None => command = command.args(["--end-of-options", &start]),
         }
         command = command.arg("--");
         if let Some(path) = &path {
@@ -518,6 +523,36 @@ mod tests {
         assert_eq!(older.down, [[0, 0, newer.color], [1, 0, newer.color]]);
         assert_eq!((first.node, first.up.len()), (0, 1));
         assert_eq!(all.rows(0, 10, WAIT).await.unwrap().lanes, 2);
+    }
+
+    #[tokio::test]
+    async fn lists_another_branch_without_checking_it_out() {
+        let repo = TestRepo::new().await;
+        repo.write("a.txt", "a\n");
+        repo.commit_all("first").await;
+        repo.git(&["switch", "--quiet", "-c", "feature"]).await;
+        repo.write("old.txt", "one\ntwo\nthree\n");
+        repo.commit_all("on feature").await;
+        repo.git(&["mv", "old.txt", "new.txt"]).await;
+        repo.commit_all("rename on feature").await;
+        repo.git(&["switch", "--quiet", "main"]).await;
+        repo.write("b.txt", "b\n");
+        repo.commit_all("on main").await;
+        // A tag with the branch's name, which makes the short name ambiguous.
+        repo.git(&["tag", "feature", "main"]).await;
+        let checkout = Checkout::open(repo.program(), repo.dir()).await.unwrap();
+
+        let feature = HistoryQuery { branch: Some("refs/heads/feature".to_string()), ..HistoryQuery::default() };
+        assert_eq!(subjects(&checkout, feature.clone()).await, ["rename on feature", "on feature", "first"]);
+        let tag = HistoryQuery { branch: Some("refs/tags/feature".to_string()), ..HistoryQuery::default() };
+        assert_eq!(subjects(&checkout, tag).await, ["on main", "first"]);
+
+        // The file is only on that branch, and still followed through its rename.
+        let file = HistoryQuery { path: Some("new.txt".to_string()), ..feature.clone() };
+        assert_eq!(subjects(&checkout, file).await, ["rename on feature", "on feature"]);
+
+        repo.git(&["branch", "--quiet", "-D", "feature"]).await;
+        assert!(checkout.read_history(feature).await.is_err());
     }
 
     #[tokio::test]

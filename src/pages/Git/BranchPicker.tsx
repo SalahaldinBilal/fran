@@ -14,7 +14,7 @@ import Spinner from "@core/components/Spinner/Spinner";
 import { fullTextTooltip, tooltip } from "@core/components/Tooltip/Tooltip";
 import PickerPopover, { PickerAction, PickerGroup, PickerItem } from "./PickerPopover";
 
-function newestFirst(a: BranchInfo, b: BranchInfo): number {
+export function newestFirst(a: BranchInfo, b: BranchInfo): number {
   return b.committedAt - a.committedAt;
 }
 
@@ -96,10 +96,14 @@ function BranchPicker(props: { tabId: string }) {
     return { label: `Compare with ${here()}`, icon: GitCompareArrows, onSelect: () => git.openCompare(props.tabId, here(), name) };
   }
 
+  function historyItem(fullName: string): MenuItem {
+    return { label: "Show history", icon: History, onSelect: () => git.showBranchHistory(props.tabId, fullName) };
+  }
+
   // The current branch's row has the same menu as the button.
   function branchMenuItems(name: string, current: boolean): MenuItem[] {
     return [
-      ...(current ? [] : integrateItems(name)),
+      ...(current ? [] : [...integrateItems(name), historyItem(`refs/heads/${name}`)]),
       compareItem(name, current),
       { separator: true },
       { label: "Rename", icon: Pencil, onSelect: () => void git.renameBranch(props.tabId, name) },
@@ -156,7 +160,13 @@ function BranchPicker(props: { tabId: string }) {
       hint: () => formatAgo(item.committedAt * 1000),
       icon: Cloud,
       onSelect: () => void git.switchBranch(props.tabId, item.name, true),
-      onContextMenu: event => useContextMenuState.openContextMenu(event, [...integrateItems(item.name), compareItem(item.name, false), { separator: true }, { label: "Copy branch name", icon: ClipboardCopy, onSelect: () => void copyText(item.name) }]),
+      onContextMenu: event => useContextMenuState.openContextMenu(event, [
+        ...integrateItems(item.name),
+        historyItem(`refs/remotes/${item.name}`),
+        compareItem(item.name, false),
+        { separator: true },
+        { label: "Copy branch name", icon: ClipboardCopy, onSelect: () => void copyText(item.name) }
+      ]),
     }));
     const trackedTags = tab()?.tags;
     const tags = trackedTags ? snapshot(trackedTags) : [];
@@ -195,6 +205,7 @@ function BranchPicker(props: { tabId: string }) {
         onSelect: () => void git.keepTagLocal(props.tabId, item.name, !item.keptLocal),
       },
       { label: "Copy name", icon: ClipboardCopy, onSelect: () => void copyText(item.name) },
+      historyItem(`refs/tags/${item.name}`),
       compareItem(item.name, false),
       { separator: true },
       { label: "Delete", icon: Trash2, danger: true, onSelect: () => void git.deleteTag(props.tabId, item.name) },

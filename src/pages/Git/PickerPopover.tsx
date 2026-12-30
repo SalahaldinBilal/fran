@@ -55,6 +55,8 @@ export type PickerPopoverProps = {
   header?: JSX.Element,
   // Taller rows with larger text, for a list that's picked from often, like repositories.
   roomy?: boolean,
+  // Said when the check mark is pointed at. "Open here" by default.
+  currentTooltip?: string,
   onClose: () => void,
 };
 
@@ -261,7 +263,7 @@ function PickerPopover(props: PickerPopoverProps) {
                   </button>
                 )}
               </Show>
-              <span class={styles.Icon} ref={tooltip(() => (current.item.current ? "Open here" : current.item.iconTooltip))}>
+              <span class={styles.Icon} ref={tooltip(() => (current.item.current ? props.currentTooltip ?? "Open here" : current.item.iconTooltip))}>
                 <Show when={current.item.current} fallback={<Dynamic component={current.item.icon} size={iconSize} />}>
                   <Check size={iconSize} />
                 </Show>
@@ -294,7 +296,7 @@ function PickerPopover(props: PickerPopoverProps) {
       <Show when={props.panel}>
         <div class={styles.Backdrop} style={{ top: `${place.bottom}px` }} />
       </Show>
-      <div ref={popover} class={[styles.Popover, { [styles.Panel]: props.panel ?? false, [styles.Roomy]: props.roomy ?? false }]} style={style}>
+      <div ref={popover} data-keeps-popover="" class={[styles.Popover, { [styles.Panel]: props.panel ?? false, [styles.Roomy]: props.roomy ?? false }]} style={style}>
         <div class={styles.Top}>
           <div class={styles.Search}>
             <Search size={14} />

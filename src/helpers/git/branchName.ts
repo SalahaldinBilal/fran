@@ -15,6 +15,11 @@ export function branchNameFrom(typed: string): string {
   return name.replace(/^[-./]+/, "").replace(/(\.lock|\.)+$/, "");
 }
 
+// "main" for "refs/heads/main", "origin/main" for "refs/remotes/origin/main".
+export function nameOfRef(fullName: string): string {
+  return fullName.replace(/^refs\/(heads|remotes|tags)\//, "");
+}
+
 // Why a name from `branchNameFrom` can't be used, next to the branches there are.
 export function branchNameProblem(name: string, branches: string[]): string | null {
   if (!name) return "Nothing is left of this name without the characters git refuses";

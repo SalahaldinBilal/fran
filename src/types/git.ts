@@ -484,6 +484,8 @@ export type LineRange = { path: string, from: number, to: number, commit: string
 // What History lists. Empty is the current branch. Dates are the author's, seconds since 1970.
 export type HistoryQuery = {
   allBranches: boolean,
+  // Another branch or a tag by its full name, like "refs/heads/main".
+  branch: string | null,
   author: string | null,
   since: number | null,
   until: number | null,

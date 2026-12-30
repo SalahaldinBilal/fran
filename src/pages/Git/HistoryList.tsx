@@ -8,7 +8,7 @@ import { copyText } from "@core/helpers/clipboard";
 import { formatAgo, plural } from "@core/helpers";
 import { searchLoaded, wordsIn } from "@core/helpers/git/commitSearch";
 import { VirtualScroll } from "@core/helpers/virtualScroll";
-import { HistoryRow } from "@core/types";
+import { BranchInfo, HistoryRow } from "@core/types";
 import VirtualList from "@core/components/VirtualList/VirtualList";
 import Input from "@core/components/Input/Input";
 import Button from "@core/components/Button/Button";
@@ -177,8 +177,11 @@ function HistoryList(props: { tabId: string }) {
     // Squashing into the commit before starts the plan at that commit's parent, so it has to be loaded.
     const before = parent ? (tab()?.commits ?? []).find(loaded => loaded.id === parent) : undefined;
     const beforeBase = before ? before.parents[0] ?? null : undefined;
-    const planned = !going && onBranch && !merge;
-    const others = (tab()?.branches ?? []).filter(item => !item.remote && !item.current).map(item => item.name);
+    const viewed = filter().branch;
+    const planned = !going && onBranch && !merge && !viewed;
+    // From another branch's list, the current branch is one to pick onto.
+    const listed = (item: BranchInfo) => (viewed ? viewed === `refs/heads/${item.name}` : item.current);
+    const others = (tab()?.branches ?? []).filter(item => !item.remote && !listed(item)).map(item => item.name);
     const plan = (action: "reword" | "drop") => git.openPlan(props.tabId, parent, { commit: commit.id, action, message: null });
     const into = (action: "squash" | "fixup") => git.openPlan(props.tabId, beforeBase ?? null, { commit: commit.id, action, message: null });
     return [
