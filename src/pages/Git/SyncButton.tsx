@@ -16,6 +16,7 @@ type Action = "fetch" | "pull" | "push" | "publish";
 
 const ICONS = { fetch: RefreshCw, pull: ArrowDown, push: ArrowUp, publish: Upload };
 const TICK_MS = 30_000;
+const NO_COMMITS = "Make a commit first";
 
 // What the button does is what the branch needs most: publish it, pull what's new, push what's yours, or look for news.
 function SyncButton(props: { tabId: string }) {
@@ -25,6 +26,7 @@ function SyncButton(props: { tabId: string }) {
   const branch = createMemo(() => tab()?.status?.branch ?? null);
   const remote = createMemo(() => tab()?.remotes?.default ?? null);
   const syncing = createMemo(() => tab()?.syncing ?? null);
+  const nothingToPush = createMemo(() => Boolean(branch()?.name) && !branch()?.commit);
   const [now, setNow] = createSignal(Date.now());
   const ticker = setInterval(() => setNow(Date.now()), TICK_MS);
   onCleanup(() => clearInterval(ticker));
@@ -41,7 +43,7 @@ function SyncButton(props: { tabId: string }) {
   const action = createMemo<Action>(() => {
     const current = branch();
     if (!current?.name) return "fetch";
-    if (!current.upstream) return "publish";
+    if (!current.upstream || nothingToPush()) return "publish";
     if ((current.behind ?? 0) > 0) return "pull";
     if ((current.ahead ?? 0) > 0 || tagChanges() > 0) return "push";
     return "fetch";
@@ -79,12 +81,13 @@ function SyncButton(props: { tabId: string }) {
     const progress = syncing()?.progress;
     if (progress) return `${progress.phase} ${progress.percent}%`;
     if (syncing()) return "Starting";
+    if (nothingToPush()) return NO_COMMITS;
     if (action() === "publish") return `Push this branch to ${remote()}`;
     if (tab()?.fetchError) return "Couldn't fetch";
     const fetched = tab()?.remotes?.lastFetched;
     return fetched ? `Last fetched ${formatAgo(fetched, now())}` : "Never fetched";
   });
-  const captionTip = createMemo(() => (syncing() ? null : tab()?.fetchError ?? null));
+  const captionTip = createMemo(() => (syncing() || nothingToPush() ? null : tab()?.fetchError ?? null));
   const percent = createMemo(() => syncing()?.progress?.percent ?? 0);
   const ahead = createMemo(() => branch()?.ahead ?? 0);
   const behind = createMemo(() => branch()?.behind ?? 0);
@@ -113,7 +116,7 @@ function SyncButton(props: { tabId: string }) {
     const blocked = () => syncing() !== null || !remote();
     const followed = () => !blocked() && Boolean(branch()?.name && branch()?.upstream);
     // A branch that doesn't follow one yet is published, which always has something to send.
-    const canPush = () => !blocked() && Boolean(branch()?.name) && (!branch()?.upstream || ahead() > 0 || tagChanges() > 0);
+    const canPush = () => !blocked() && Boolean(branch()?.name) && !nothingToPush() && (!branch()?.upstream || ahead() > 0 || tagChanges() > 0);
     openMenuBelow(event.currentTarget as HTMLElement, [
       { label: `Fetch ${remote() ?? ""}`, icon: RefreshCw, disabled: blocked, onSelect: () => void git.fetch(props.tabId) },
       { label: "Pull", icon: ArrowDown, disabled: () => !followed() || behind() === 0, onSelect: () => void git.pull(props.tabId) },
@@ -132,12 +135,14 @@ function SyncButton(props: { tabId: string }) {
     return [{ separator: true }, { label: `New ${module.changeWord}`, icon: GitPullRequest, onSelect: () => requests.openCreate(props.tabId) }];
   }
 
-  // Without a remote, the button publishes the repository itself once it has a commit.
-  const publishable = createMemo(() => !remote() && Boolean(branch()?.name && branch()?.commit));
+  // Without a remote, the button publishes the repository itself.
+  const publishable = createMemo(() => !remote() && Boolean(branch()?.name));
   const publishCaption = createMemo(() => {
     const progress = syncing()?.progress;
     if (progress) return `${progress.phase} ${progress.percent}%`;
-    return syncing() ? "Starting" : "No remote yet";
+    if (syncing()) return "Starting";
+
+    return nothingToPush() ? NO_COMMITS : "No remote yet";
   });
 
   return (
@@ -146,7 +151,7 @@ function SyncButton(props: { tabId: string }) {
       fallback={
         <Show when={publishable()}>
           <div class={[styles.Picker, styles.SyncButton]}>
-            <button type="button" class={styles.SyncMain} disabled={syncing() !== null} onClick={() => git.openPublish(props.tabId)}>
+            <button type="button" class={[styles.SyncMain, { [styles.NothingToPush]: nothingToPush() }]} disabled={syncing() !== null || nothingToPush()} onClick={() => git.openPublish(props.tabId)}>
               <span class={styles.PickerIcon}>
                 <Show when={syncing()} fallback={<Upload size={16} />}>
                   <Spinner size={16} />
@@ -162,7 +167,7 @@ function SyncButton(props: { tabId: string }) {
       }
     >
       <div class={[styles.Picker, styles.SyncButton, { [styles.PickerOpen]: syncing() !== null && !syncing()?.background }]}>
-        <button type="button" class={styles.SyncMain} onClick={runAction}>
+        <button type="button" class={[styles.SyncMain, { [styles.NothingToPush]: nothingToPush() && !syncing() }]} disabled={nothingToPush()} onClick={runAction}>
           <span class={styles.PickerIcon}>
             <Show when={syncing()} fallback={<Dynamic component={ActionIcon()} size={16} />}>
               <Spinner size={16} />

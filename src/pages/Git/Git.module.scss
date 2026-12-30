@@ -220,6 +220,18 @@
   gap: 8px;
   min-width: 0;
   padding: 0 8px 0 12px;
+
+  &:disabled {
+    background: none;
+    cursor: default;
+  }
+}
+
+.NothingToPush {
+  .PickerIcon,
+  .PickerLabel {
+    opacity: .4;
+  }
 }
 
 .SyncMenu {

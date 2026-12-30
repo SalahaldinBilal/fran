@@ -44,8 +44,8 @@ function NoChanges(props: { tabId: string, changed?: number }) {
     const remote = tab()?.remotes?.default ?? null;
     const name = branch?.name;
     if (!name) return { text: "You're not on a branch. Commits made here belong to no branch.", action: null };
+    if (!branch.commit) return { text: `Nothing is committed on ${name} yet.`, action: null };
     if (!remote) {
-      if (!branch.commit) return { text: `Nothing is committed on ${name} yet.`, action: null };
       return { text: `Everything on ${name} is committed. This repository has no remote yet.`, action: { label: "Publish repository", run: () => git.openPublish(props.tabId) } };
     }
     if (!branch.upstream) return { text: `${name} isn't on ${remote} yet.`, action: { label: "Publish branch", run: () => void git.push(props.tabId) } };

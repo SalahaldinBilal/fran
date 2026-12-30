@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - History can show another branch or a tag without checking it out. Pick it in History's filters, or use "Show history" in its menu.
 
+### Changed
+
+- The push button shows in a repository without commits, disabled until the first commit.
+
 ### Fixed
 
 - Fixed repository folders not deleting on Windows. The error now lists the programs using the folder.
